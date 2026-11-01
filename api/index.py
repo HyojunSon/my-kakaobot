@@ -88,6 +88,10 @@ def chart_response(stock, snapshot, image_url):
     except Exception:
         logger.exception("Rule analysis failed for %s", stock["code"])
         text = "분석용 시세를 조회하지 못했습니다. 가격 제안은 보류합니다."
+        drawings = snapshot.get('drawings', {}).get(stock['code'], [])
+        if not any(d.get('type') in {'trendline','horizontal'} for d in drawings):
+            from api.auto_trendlines import AUTO_WARNING
+            text = '자동 분석\n' + AUTO_WARNING + '\n' + text
     chunks = chart_bubbles(text)
     return {"version": "2.0", "template": {"outputs": [
         {"simpleImage": {"imageUrl": image_url, "altText": f"{stock['name']} 최근 6개월 차트"}},

@@ -33,9 +33,11 @@ class AnalysisTests(unittest.TestCase):
     def test_support_resistance_price_scenario(self):
         lines = [{"type": "horizontal", "price": 99}, {"type": "horizontal", "price": 120}]
         text = analysis_text(self.stock, lines, self.df)
-        self.assertIn("사고 싶다면", text)
+        self.assertIn("지지선 99원에 닿으면 매수하세요", text)
         self.assertIn("120원", text)
-        self.assertIn("계획을 다시 세워야 해요", text)
+        self.assertIn("종가가 그날의 지지선 아래에서 마감하면 손절하세요", text)
+        self.assertNotIn("닿았다고 바로 사지 말고", text)
+        self.assertNotIn("98원 아래", text)
         self.assertLess(len(text), 420)
 
     def test_recommended_support_below_price_is_not_relabeled_resistance(self):
@@ -51,6 +53,8 @@ class AnalysisTests(unittest.TestCase):
         self.assertIn("지지선: 100원", text)
         self.assertIn("저항선: 120원", text)
         self.assertIn("회복", text)
+        self.assertIn("다시 지지선에 닿으면 매수하세요", text)
+        self.assertIn("종가가 그날의 지지선 아래에서 마감하면 손절하세요", text)
         self.assertIn("+20.0%", text)
         self.assertNotIn("지지선: 확인할 선 없음", text)
 

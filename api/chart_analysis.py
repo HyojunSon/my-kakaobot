@@ -8,7 +8,14 @@ from api.chart_patterns import detect_pattern, pattern_messages
 
 def analyze_chart(stock, snapshot):
     df, drawings = chart_data(stock, snapshot)
-    return analysis_text(stock, drawings, df)
+    text = analysis_text(stock, drawings, df)
+    if df.attrs.get('automatic_analysis'):
+        from api.auto_trendlines import AUTO_WARNING
+        text = text.replace('HTS에서 그려 둔 선을 추가하면 더 자세히 살펴볼 수 있어요.',
+                            '조건에 맞는 자동 추세선이 확보되면 더 자세히 분석할 수 있어요.')
+        note = '\n조건에 맞는 추세선을 찾지 못했습니다.' if not drawings else ''
+        text = '자동 분석\n' + AUTO_WARNING + note + '\n\n' + text
+    return text
 
 
 def index_market_guide(lines, df, supports, resistances, levels, skipped, context=None):
@@ -170,15 +177,15 @@ def analysis_text(stock, drawings, df):
         lines.append("🚨 패턴 하단을 회복하지 못하면 추가 하락에 대비해 계획을 다시 살펴보세요.")
     elif recovery:
         support = candidate["support_price"]
-        summary = "🟠 지지선 회복을 확인하고 매수를 살펴보세요"
-        lines.append(f"🛒 {price(support)} 부근까지 회복하며 올라올 때 매수를 살펴보세요. 선 아래에서 미리 사기보다 위에 안착하는지 확인하세요.")
+        summary = "🟠 지지선을 회복하면, 다시 닿는 자리에서 매수하세요"
+        lines.append(f"🛒 현재는 지지선 아래예요. {price(support)} 위로 회복한 뒤 다시 지지선에 닿으면 매수하세요.")
         if resistances:
             target = resistances[0]
             lines.append(f"💰 안착 후 {price(target)} 부근에서 나누어 수익실현할지 살펴보세요.")
             lines.append(f"📈 지지선 매수 → 저항선 매도 예상 +{(target/support-1)*100:.1f}% (비용 제외·보장 아님)")
         else:
             lines.append("위쪽 저항선이 없어 매도 목표와 예상 수익률은 계산을 보류해요.")
-        lines.append("🚨 회복하지 못하거나 다시 밀리면 매수 계획을 재검토하세요.")
+        lines.append(f"🚨 매수 후 종가가 그날의 지지선 아래에서 마감하면 손절하세요. 현재 지지선은 {price(support)}이며 날짜에 따라 달라질 수 있어요.")
     elif supports and len(df) >= 15:
         prev_close = df.Close.shift(1)
         tr = pd.concat([df.High-df.Low, (df.High-prev_close).abs(), (df.Low-prev_close).abs()], axis=1).max(axis=1)
@@ -189,15 +196,15 @@ def analysis_text(stock, drawings, df):
         else:
             width = min(atr*.25, support*.01)
             lower, upper = support-width, support+width
-            invalid = support-max(atr*.5, support*.01)
+            invalid = support
             target = resistances[0] if resistances else None
             if lower > 0 and invalid > 0 and target is not None and target > upper:
                 ratio = (target-upper)/(upper-invalid)
                 if ratio >= 1.5:
-                    summary = "🟢 가격이 버티는지 먼저 확인하세요"
-                    lines.append(f"🛒 사고 싶다면 {price(lower)}~{price(upper)} 부근을 살펴보세요. 닿았다고 바로 사지 말고, 하락을 멈추고 그 위로 회복해 마감하는지 확인하세요.")
+                    summary = "🟢 지지선에 닿으면 매수하고, 종가 이탈 시 손절하세요"
+                    lines.append(f"🛒 살 때: 지지선 {price(support)}에 닿으면 매수하세요.")
                     lines.append(f"💰 팔 때: {price(target)}에서 상승이 막히면 나누어 팔지 살펴보세요.")
-                    lines.append(f"🚨 {price(invalid)} 아래로 장을 마치면 위 매수 계획을 다시 세워야 해요.")
+                    lines.append(f"🚨 매수 후 종가가 그날의 지지선 아래에서 마감하면 손절하세요. 현재 지지선은 {price(support)}이며 날짜에 따라 달라질 수 있어요.")
                     if close > upper:
                         summary = "⏳ 지금 바로 사기보다, 아래 안내한 가격까지 내려오는지 기다려 보세요."
                 else:

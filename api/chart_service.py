@@ -97,10 +97,19 @@ def fetch_candles(symbol, count=10000):
     df["Date"] = pd.to_datetime(df.Date, format="%Y%m%d")
     for col in ["Open", "High", "Low", "Close", "Volume"]:
         df[col] = pd.to_numeric(df[col], errors="coerce")
-    df = df.dropna().drop_duplicates("Date").set_index("Date").sort_index()
+    df = df.dropna(subset=['Date']).drop_duplicates("Date").set_index("Date").sort_index()
+    import numpy as np
+    values = df[['Open','High','Low','Close']].to_numpy(float)
+    bad = (~np.isfinite(values) | (values <= 0)).any(axis=1)
+    bad |= df.High.to_numpy() < df[['Open','Close','Low']].max(axis=1).to_numpy()
+    bad |= df.Low.to_numpy() > df[['Open','Close','High']].min(axis=1).to_numpy()
+    last_invalid = df.index[np.flatnonzero(bad)[-1]] if bad.any() else None
+    df = df.dropna()
     df = df[(df[["Open", "High", "Low", "Close"]] > 0).all(axis=1)]
     if df.empty:
         raise ValueError("No valid candles")
+    if last_invalid is not None:
+        df.attrs['last_invalid_date'] = last_invalid
     return df
 
 def line_values(d, dates, start, end):
@@ -117,7 +126,8 @@ def line_values(d, dates, start, end):
 
 def chart_data(stock, snapshot):
     drawings = snapshot.get("drawings", {}).get(stock["code"], [])
-    count = history_count(drawings)
+    manual = any(d.get('type') in {'trendline', 'horizontal'} for d in drawings)
+    count = history_count(drawings) if manual else 3000
     df = fetch_candles(stock["code"], count=count)
     # If the provider returns fewer sessions than requested, retry the
     # original history range when an older anchor might otherwise be lost.
@@ -128,6 +138,10 @@ def chart_data(stock, snapshot):
         for key in ("start_date", "end_date")
     ):
         df = fetch_candles(stock["code"], count=10000)
+    if not manual:
+        from api.auto_trendlines import automatic_drawings
+        drawings = automatic_drawings(df)
+    df.attrs['automatic_analysis'] = not manual
     return df, drawings
 
 
@@ -201,7 +215,8 @@ def render_candles(stock, drawings, df):
                 xytext=(6, 0), textcoords="offset points", va="center", ha="left",
                 fontsize=8, color="white", annotation_clip=False,
                 bbox={"boxstyle": "round,pad=.3", "fc": price_color, "ec": "none"}, zorder=10)
-    ax.set_title(f"{stock['name']} ({stock['code']}) | {price_label} | {sub.index[-1]:%Y-%m-%d}", fontproperties=title_font)
+    auto_label = ' [자동 분석]' if df.attrs.get('automatic_analysis') else ''
+    ax.set_title(f"{stock['name']} ({stock['code']}){auto_label} | {price_label} | {sub.index[-1]:%Y-%m-%d}", fontproperties=title_font)
     ax.legend(loc="upper left", fontsize=8)
     # One collection instead of a Rectangle/artist for every volume bar.
     volumes = sub.Volume.to_numpy()
@@ -225,7 +240,8 @@ def render_candles(stock, drawings, df):
                   if minimum <= tick <= maximum and abs(tick-latest) > (maximum-minimum)*.035])
     ax.set_ylim(minimum, maximum)
     now = datetime.now(ZoneInfo("Asia/Seoul"))
-    fig.text(.04,.015,f"Fetched {now:%Y-%m-%d %H:%M:%S} KST | Naver daily (may be delayed) | HTS lines: {len(drawings)-skipped}, skipped: {skipped}",fontsize=7)
+    line_source = 'Automatic lines' if df.attrs.get('automatic_analysis') else 'HTS lines'
+    fig.text(.04,.015,f"Fetched {now:%Y-%m-%d %H:%M:%S} KST | Naver daily (may be delayed) | {line_source}: {len(drawings)-skipped}, skipped: {skipped}",fontsize=7)
     fig.subplots_adjust(left=.04,right=.86,top=.92,bottom=.10,hspace=.12)
     buf = io.BytesIO()
     fig.savefig(buf,format="png", pil_kwargs={"compress_level": 1})
