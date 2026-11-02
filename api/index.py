@@ -94,7 +94,7 @@ def chart_response(stock, snapshot, image_url):
             text = '자동 분석\n' + AUTO_WARNING + '\n' + text
     chunks = chart_bubbles(text)
     return {"version": "2.0", "template": {"outputs": [
-        {"simpleImage": {"imageUrl": image_url, "altText": f"{stock['name']} 최근 6개월 차트"}},
+        {"simpleImage": {"imageUrl": image_url, "altText": f"{stock['name']} 최근 2년 차트"}},
         *[{"simpleText": {"text": chunk}} for chunk in chunks]
     ]}}
 

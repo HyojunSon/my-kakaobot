@@ -99,10 +99,8 @@ def fetch_candles(symbol, count=10000):
         df[col] = pd.to_numeric(df[col], errors="coerce")
     df = df.dropna(subset=['Date']).drop_duplicates("Date").set_index("Date").sort_index()
     import numpy as np
-    values = df[['Open','High','Low','Close']].to_numpy(float)
-    bad = (~np.isfinite(values) | (values <= 0)).any(axis=1)
-    bad |= df.High.to_numpy() < df[['Open','Close','Low']].max(axis=1).to_numpy()
-    bad |= df.Low.to_numpy() > df[['Open','Close','High']].min(axis=1).to_numpy()
+    from api.candle_quality import working_candles
+    df,bad,neutral=working_candles(df)
     last_invalid = df.index[np.flatnonzero(bad)[-1]] if bad.any() else None
     df = df.dropna()
     df = df[(df[["Open", "High", "Low", "Close"]] > 0).all(axis=1)]
@@ -174,7 +172,7 @@ def render_candles(stock, drawings, df):
         family = next((name for name in ("Malgun Gothic", "NanumGothic", "Noto Sans CJK KR")
                        if any(f.name == name for f in font_manager.fontManager.ttflist)), "DejaVu Sans")
         title_font = font_manager.FontProperties(family=family, size=11)
-    first = int(df.index.searchsorted(df.index[-1] - pd.DateOffset(months=6)))
+    first = int(df.index.searchsorted(df.index[-1] - pd.DateOffset(months=24)))
     sub = df.iloc[first:]
     x = np.arange(len(sub))
     colors = np.where(sub.Close >= sub.Open, "#E11D48", "#2563EB")
@@ -188,17 +186,18 @@ def render_candles(stock, drawings, df):
         hi = max(hi, lo + max(r.High-r.Low, 1)*.015)
         bodies.append([(i-.32,lo), (i-.32,hi), (i+.32,hi), (i+.32,lo)])
     ax.add_collection(PolyCollection(bodies, facecolors=colors, edgecolors=colors, linewidths=.5))
-    for p, c in [(5,"#F59E0B"),(20,"#DC2626"),(60,"#10B981"),(120,"#6366F1")]:
-        ax.plot(x, df.Close.ewm(span=p, adjust=False).mean().iloc[first:], color=c, linewidth=.45, label=f"EMA{p}")
     dates = {d.strftime("%Y-%m-%d"): i for i,d in enumerate(df.index)}
     skipped = 0
     for d in drawings:
         try:
-            values = line_values(d, dates, first, len(df)-1)
+            line_first = max(first, dates.get(d.get('start_date'), first)) if d.get('automatic') else first
+            values = line_values(d, dates, line_first, len(df)-1)
             if values is None or not np.isfinite(values).all():
                 skipped += 1
                 continue
-            ax.plot([0,len(sub)-1], values, color=d.get("color","#D97706"), linewidth=1.3, linestyle="-")
+            ax.plot([line_first-first,len(sub)-1], values, color=d.get("color","#D97706"),
+                    linewidth=1.3, alpha=1,
+                    linestyle="-")
         except (ValueError, KeyError, TypeError):
             skipped += 1
     low, high = sub.Low.min(), sub.High.max()
@@ -217,7 +216,6 @@ def render_candles(stock, drawings, df):
                 bbox={"boxstyle": "round,pad=.3", "fc": price_color, "ec": "none"}, zorder=10)
     auto_label = ' [자동 분석]' if df.attrs.get('automatic_analysis') else ''
     ax.set_title(f"{stock['name']} ({stock['code']}){auto_label} | {price_label} | {sub.index[-1]:%Y-%m-%d}", fontproperties=title_font)
-    ax.legend(loc="upper left", fontsize=8)
     # One collection instead of a Rectangle/artist for every volume bar.
     volumes = sub.Volume.to_numpy()
     volume_vertices = np.empty((len(sub), 4, 2))
