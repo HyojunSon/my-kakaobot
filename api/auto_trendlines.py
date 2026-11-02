@@ -27,7 +27,8 @@ def automatic_drawings(df):
                  end_price=r['price']+r['slope']*(r['end']-r['anchor']),
                  color='#0891B2' if r['role']=='support' else '#9333EA',
                  automatic=True, scale=r['scale'], source=r['source'],
-                 provisional=r['provisional'], broken=r['broken']) for r in build_hierarchy(clean)]
+                 provisional=r['provisional'], broken=r['broken']) for r in build_hierarchy(clean)
+             if r['current']>0 and r.get('draw_end',len(clean)-1)>=len(clean)-1]
 
 
 def _base_hierarchy(df, focus=None, settings=None, diagnostics=None):
@@ -122,7 +123,7 @@ def build_hierarchy(df, focus=None, settings=None, diagnostics=None):
     base = _base_hierarchy(df, focus)
     n=len(df)
     c,h,l=(df[k].to_numpy(float) for k in ('Close','High','Low'))
-    pool=[];pivots={}
+    pool=[];historical_pool=[];pivots={}
     for w in (15,30,60,120):
         for role,prices in (('support',l),('resistance',h)):
             points=[]
@@ -168,7 +169,6 @@ def build_hierarchy(df, focus=None, settings=None, diagnostics=None):
                         run=run+1 if v else 0;longest=max(longest,run)
                     if longest>max(5,w//2):continue
                     current=float(prices[a]+slope*(n-1-a))
-                    if current<=0:continue
                     touches=[x for x,p in pts if a<=x and abs(prices[x]-(prices[a]+slope*(x-a)))<=prices[x]*.035]
                     later=[x for x in touches if x>b]
                     score=2*min(len(touches),5)+np.log1p(b-a)+min(pa+pb,1)*2
@@ -187,7 +187,8 @@ def build_hierarchy(df, focus=None, settings=None, diagnostics=None):
                     # Human-readable descriptions are not part of scoring.
                     r['reason']=['확인된 고점·저점 연결',f'독립 접점 {len(touches)}개',
                                  '현재 이탈한 과거 기준선' if broken else '현재 반응을 살펴볼 기준선']
-                    pool.append(r)
+                    if current<=0:historical_pool.append(r)
+                    else:pool.append(r)
     # Parallel channels: opposite pivots set the offset; a separate opposite
     # pivot must confirm it. Never use the current quote to move the rail.
     copies=[]
@@ -294,9 +295,14 @@ def build_hierarchy(df, focus=None, settings=None, diagnostics=None):
             if abs(original['slope']-r['slope'])<1e-9 and abs(float(price(original,r['anchor']))-r['price'])<1e-6:
                 selected[existing]=r
     pool+=context
+    from api.structure_selection import select_structures
+    selected,structural_added,structural_removed=select_structures(df,selected,pool+historical_pool,pivots)
+    pool+=historical_pool
+    existing_ids={id(r) for r in pool}
+    pool.extend(r for r in structural_added if id(r) not in existing_ids)
     from api.parallel_review import review_parallel
     for parent in list(selected):
-        if 'parallel-copy' in parent['source']:continue
+        if 'parallel-copy' in parent['source'] or parent.get('structure_class')=='historical-boundary':continue
         counterpart=review_parallel(parent,df)
         if counterpart is None or any(same_episode(counterpart,q) for q in selected):continue
         pair=parent.get('pair_id') or f"reviewed-{len(selected)}"
@@ -304,7 +310,8 @@ def build_hierarchy(df, focus=None, settings=None, diagnostics=None):
         selected.append(counterpart)
     for i,r in enumerate(selected):r['proposal_id']=i+1
     if diagnostics is not None:
-        diagnostics.update(qualified=pool,focus=focus or (0,n-1),method='hierarchy-evidence-selection-v5',
+        diagnostics.update(qualified=pool,focus=focus or (0,n-1),method='hierarchy-structure-selection-v6',
                            selection=dict(input_candidates=len(pool)+len(base),
-                                          independently_validated=len(eligible),selected=len(selected),display_limit=None))
+                                          independently_validated=len(eligible),selected=len(selected),display_limit=None,
+                                          structural_added=len(structural_added),redundant_removed=len(structural_removed)))
     return selected
