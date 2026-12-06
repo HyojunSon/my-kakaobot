@@ -124,6 +124,30 @@ class FakeStore:
 
 
 class MarketWorkerTests(unittest.TestCase):
+    def test_candidate_is_delivered_while_earlier_quote_is_still_waiting(self):
+        from threading import Event
+        release=Event(); store=FakeStore()
+        candidate={'code':'000002','kind':'pullback','cross_age':0,'gap5_pct':0}
+        state={'bars':[{'date':'2026-12-04'}],'live':[],'candidate':None,
+               'requested_bars':1,'downloaded_bars':1,'rebuilt':False,'fetched_at':NOW.isoformat()}
+
+        def update(stock,*args):
+            if stock['code']==STOCK['code']:
+                if not release.wait(3):raise RuntimeError('Candidate was not delivered before slow quote')
+                return dict(state)
+            return dict(state,candidate=candidate)
+
+        def deliver(result):
+            self.assertEqual(result['code'],'000002')
+            self.assertFalse(store.scans)
+            release.set()
+
+        with patch('api.market_worker.update_state',side_effect=update):
+            scan=refresh_market('1900',now=NOW,store=store,
+                stocks=[STOCK,{'code':'000002','name':'B'}],on_candidate=deliver)
+        self.assertEqual(scan['failed'],0)
+        self.assertEqual(len(scan['results']),1)
+
     def test_full_catalog_includes_unsaved_symbols_and_excludes_indices(self):
         codes={s['code'] for s in universe()}
         self.assertIn('005930',codes);self.assertGreater(len(codes),3000)

@@ -11,7 +11,7 @@ import requests
 from fastapi.testclient import TestClient
 from api.index import app
 from api.telegram_notifications import (run_notification,is_trading_day,send_message,
-    split_telegram_text,TelegramDeliveryError)
+    split_telegram_text,TelegramDeliveryError,send_streamed_candidate)
 from api.notification_store import NotificationStore,DeliveryStateError
 
 KST=ZoneInfo('Asia/Seoul')
@@ -68,6 +68,17 @@ class ScheduledDeliveryTests(unittest.TestCase):
         run_notification('1430',self.now)
         self.assertEqual(run_notification('1430',self.now)['reason'],'sent')
         self.send.assert_called_once();self.scan_mock.assert_called_once()
+
+    def test_streamed_candidates_are_independent_and_sent_once(self):
+        with patch('api.ma256.ma256_messages',return_value=['candidate']):
+            for code in ('005930','005930','000660'):
+                self.assertEqual(send_streamed_candidate('1430',self.now.date(),{'code':code},self.now),'sent')
+        self.assertEqual(self.send.call_count,2)
+        self.assertIn('검색 진행 중',self.send.call_args.args[2])
+        with patch('api.market_worker.cached_market_scan') as read_scan:
+            self.assertEqual(run_notification('1430',self.now,trend_only=True)['status'],'sent')
+            read_scan.assert_not_called()
+        self.assertEqual(self.send.call_count,3)
 
     def test_removed_morning_slot_cannot_send(self):
         with self.assertRaises(ValueError):run_notification('0830',self.now.replace(hour=8,minute=30))

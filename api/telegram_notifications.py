@@ -6,6 +6,7 @@ import re
 import time
 from datetime import datetime,timedelta
 from functools import lru_cache
+from threading import Lock
 from zoneinfo import ZoneInfo
 import requests
 from api.notification_store import NotificationStore
@@ -13,16 +14,24 @@ from api.notification_store import NotificationStore
 logger=logging.getLogger(__name__)
 KST=ZoneInfo('Asia/Seoul')
 SLOTS={'1430':(14,30),'1900':(19,0)}
+_calendar_lock = Lock()
 
 
 @lru_cache(maxsize=4)
-def _calendar(year):
+def _session_dates(year):
     import exchange_calendars as calendars
-    return calendars.get_calendar('XKRX',start=f'{year-1}-01-01',end=f'{year+1}-12-31')
+    calendar = calendars.get_calendar('XKRX', start=f'{year-1}-01-01', end=f'{year+1}-12-31')
+    return frozenset(calendar.sessions.date)
 
 
 def is_trading_day(day):
-    return day.weekday()<5 and bool(_calendar(day.year).is_session(day.isoformat()))
+    if day.weekday() >= 5:
+        return False
+    # lru_cache can build the same missing entry in multiple threads. The
+    # calendar builder mutates shared holiday data, so serialize creation.
+    with _calendar_lock:
+        sessions = _session_dates(day.year)
+    return day in sessions
 
 
 class TelegramDeliveryError(RuntimeError):
@@ -95,12 +104,48 @@ def telegram_settings():
     return token,chat
 
 
-def run_notification(slot,now=None,delivery_budget=50):
+def in_slot_window(slot,now):
+    hour,minute=SLOTS[slot]
+    scheduled=now.replace(hour=hour,minute=minute,second=0,microsecond=0)
+    return timedelta(0)<=now-scheduled<timedelta(hours=2)
+
+
+def send_streamed_candidate(slot,day,candidate,now=None):
+    """Deliver one candidate and keep durable per-symbol delivery state."""
+    from api.ma256 import ma256_messages
+    now=(now or datetime.now(KST)).astimezone(KST)
+    if now.date()!=day or not in_slot_window(slot,now):
+        return 'outside_slot_window'
+    token,chat=telegram_settings()
+    recipient=hashlib.sha256(chat.encode()).hexdigest()[:16]
+    store=NotificationStore()
+    key=f'{day}:{slot}:{recipient}:256:{candidate["code"]}'
+    if not store.claim(key):return store.row['status']
+    outbound=False
+    try:
+        if store.row.get('messages') is None:
+            body=ma256_messages({'results':[candidate],'failed':0},show_summary=False)[0]
+            store.prepare([f'손형머니MTS · {slot[:2]}:{slot[2:]} 검색 진행 중\n\n'+body])
+        if store.row['next_part']==0:
+            store.start_part()
+            outbound=True
+            message_id=send_message(token,chat,store.row['messages'][0])
+            store.acknowledge(message_id)
+            outbound=False
+        store.finish()
+        return 'sent'
+    except Exception as error:
+        ambiguous=error.ambiguous if isinstance(error,TelegramDeliveryError) else outbound
+        try:store.fail(uncertain=ambiguous)
+        except Exception:pass
+        raise RuntimeError('256 candidate delivery could not be confirmed') from None
+
+
+def run_notification(slot,now=None,delivery_budget=50,trend_only=False):
     now=(now or datetime.now(KST)).astimezone(KST)
     if slot not in SLOTS:raise ValueError('Unknown notification slot')
-    hour,minute=SLOTS[slot];scheduled=now.replace(hour=hour,minute=minute,second=0,microsecond=0)
     # Permit a delayed scheduler invocation, but not an early or stale replay.
-    if not timedelta(0)<=now-scheduled<timedelta(hours=2):
+    if not in_slot_window(slot,now):
         return {'status':'skipped','reason':'outside_slot_window'}
     if not is_trading_day(now.date()):
         return {'status':'skipped','reason':'market_closed'}
@@ -111,7 +156,8 @@ def run_notification(slot,now=None,delivery_budget=50):
     if not store.claim(key):return {'status':'skipped','reason':store.row['status']}
     # Never resume an older partial delivery containing broad legacy signals.
     prepared=store.row.get('messages') or []
-    if any('【256형 기반 추천】' in message or '256형 이평선 전환 후보' in message
+    if any((trend_only and '【256형 선별 관찰후보】' in message)
+           or '【256형 기반 추천】' in message or '256형 이평선 전환 후보' in message
            or '256형 선별 관찰 후보 · EMA 5/20/60' in message for message in prepared):
         store.fail(uncertain=True)
         return {'status':'skipped','reason':'retired_256_policy_requires_review'}
@@ -122,9 +168,9 @@ def run_notification(slot,now=None,delivery_budget=50):
             from api.recommendations import scan_recommendations
             from api.market_worker import cached_market_scan
             # Never fetch the entire market inside a Vercel invocation.
-            ma_scan=cached_market_scan(slot,now)
+            ma_scan=None if trend_only else cached_market_scan(slot,now)
             scan=scan_recommendations(load_snapshot(),time_budget=30)
-            scan['ma256']=ma_scan
+            if ma_scan is not None:scan['ma256']=ma_scan
             # An all-failed scan is an error, never a successful empty result.
             ma=scan.get('ma256',{'results':[],'failed':0})
             if not scan['results'] and not ma['results'] and (scan['failed'] or ma['failed']):

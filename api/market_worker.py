@@ -1,5 +1,5 @@
 """Restartable full-catalog scan; designed for a worker, never a chat request."""
-from concurrent.futures import ThreadPoolExecutor
+from concurrent.futures import ThreadPoolExecutor, as_completed
 from datetime import datetime,timedelta,time as day_time
 import json
 import logging
@@ -8,6 +8,7 @@ from pathlib import Path
 import re
 import threading
 import time
+import traceback
 from api.daily_cache import update_state,requested_count,BOOTSTRAP,refresh_cached_signal
 from api.ma256_features import SCREENER_VERSION,CURRENT_POLICY
 from api.market_cache_store import MarketCacheStore
@@ -34,7 +35,7 @@ class PacedFetch:
         return self.fetch(*args,**kwargs)
 
 
-def refresh_market(slot,now=None,store=None,stocks=None,fetch=None,allow_closed=False):
+def refresh_market(slot,now=None,store=None,stocks=None,fetch=None,allow_closed=False,on_candidate=None):
     from api.chart_service import fetch_candles
     from api.telegram_notifications import is_trading_day,SLOTS
     if slot not in SLOTS:raise ValueError('Unknown scan slot')
@@ -81,13 +82,17 @@ def refresh_market(slot,now=None,store=None,stocks=None,fetch=None,allow_closed=
             for start in range(0,len(stocks),50):
                 batch=stocks[start:start+50]
                 cached=store.read_states([s['code'] for s in batch])
-                pending=[pool.submit(update,(s,cached.get(s['code']))) for s in batch]
+                pending={pool.submit(update,(s,cached.get(s['code']))):s for s in batch}
                 saved={}
-                for stock,future in zip(batch,pending):
+                for future in as_completed(pending):
+                    stock=pending[future]
                     try:
                         code,state,was_reused=future.result()
                     except Exception as error:
-                        logger.warning('market_symbol_failed symbol=%s error_type=%s',stock['code'],type(error).__name__)
+                        origin = traceback.extract_tb(error.__traceback__)[-1]
+                        logger.warning('market_symbol_failed symbol=%s error_type=%s location=%s:%d:%s',
+                                       stock['code'],type(error).__name__,Path(origin.filename).name,
+                                       origin.lineno,origin.name)
                         failed+=1;continue
                     if not was_reused or cached[code].get('screener_version')!=SCREENER_VERSION:saved[code]=state
                     reused+=int(was_reused)
@@ -95,7 +100,10 @@ def refresh_market(slot,now=None,store=None,stocks=None,fetch=None,allow_closed=
                     downloaded+=0 if was_reused else state['downloaded_bars']
                     rebuilt+=int(not was_reused and state['rebuilt'])
                     stale+=int(state.get('stale',False))
-                    if state['candidate']:results.append(state['candidate'])
+                    if state['candidate']:
+                        results.append(state['candidate'])
+                        if on_candidate is not None:
+                            on_candidate(state['candidate'])
                     bars=state['bars']+state['live']
                     if bars:dates.add(bars[-1]['date'])
                 # Commit completed symbols in bounded batches; a crash can resume.

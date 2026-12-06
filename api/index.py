@@ -193,7 +193,7 @@ def scheduled_telegram(slot: str, authorization: str = Header(default='')):
         raise HTTPException(400,'Unknown notification slot')
     from api.telegram_notifications import run_notification
     try:
-        return run_notification(slot)
+        return run_notification(slot,trend_only=True)
     except Exception:
         logger.error('Scheduled Telegram notification failed slot=%s',slot)
         raise HTTPException(503,'Scheduled notification failed; inspect delivery state') from None

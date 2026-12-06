@@ -92,12 +92,13 @@ def check_ma256(stock,df,now=None,averages=None):
     return result
 
 
-def ma256_messages(scan):
+def ma256_messages(scan,show_summary=True):
     """Whole stock blocks; the Telegram transport applies its final limit."""
     header='256형 · 밥그릇 흐름 관찰 후보\n'
     if scan.get('universe')=='full_catalog':
         header+=f"전체 목록 {scan['total']:,}종목 검색 · 최신 봉 미확인 {scan.get('stale_symbols',0)}종목 제외\n"
-    header+=f"선별 {len(scan['results'])}종목 · 눌림 지지 확인 {sum(bool(r.get('support_confirmed')) or r.get('stage')=='support_retest' for r in scan['results'])}종목\n"
+    if show_summary:
+        header+=f"선별 {len(scan['results'])}종목 · 눌림 지지 확인 {sum(bool(r.get('support_confirmed')) or r.get('stage')=='support_retest' for r in scan['results'])}종목\n"
     footer='\n※ 관찰 후보이며 매수 신호가 아닙니다. 상승확률·수익성은 검증되지 않았습니다.'
     if scan['failed']:footer+=f"\n시세·분석 확인 실패 {scan['failed']}종목"
     pages=[];body=''
