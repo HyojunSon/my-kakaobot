@@ -1,0 +1,6 @@
+.env
+.env.*
+tests/
+scripts/
+.github/
+.market-cache/

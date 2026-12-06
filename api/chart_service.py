@@ -138,7 +138,8 @@ def chart_data(stock, snapshot):
         df = fetch_candles(stock["code"], count=10000)
     if not manual:
         from api.auto_trendlines import automatic_drawings
-        drawings = automatic_drawings(df)
+        from api.auto_line_cache import cached_drawings
+        drawings = cached_drawings(stock['code'], df, automatic_drawings)
     df.attrs['automatic_analysis'] = not manual
     return df, drawings
 

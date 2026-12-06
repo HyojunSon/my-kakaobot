@@ -1,5 +1,5 @@
 """Screen saved trendlines against fresh daily closes."""
-from concurrent.futures import ThreadPoolExecutor, as_completed
+from concurrent.futures import ThreadPoolExecutor, as_completed, TimeoutError as FuturesTimeoutError
 from datetime import datetime
 import logging
 import math
@@ -9,6 +9,7 @@ from zoneinfo import ZoneInfo
 from api.chart_service import fetch_candles, history_count, line_values
 from api.line_context import line_context, CONVERGENCE_NOTE
 from api.chart_patterns import detect_pattern, pattern_messages
+from api.market_session import completed_daily_count
 
 logger = logging.getLogger(__name__)
 logger.setLevel(logging.INFO)
@@ -25,7 +26,7 @@ BREAK_CLEARANCE = .01
 def support_evidence(drawing, df, dates):
     """Track recent support visits; a confirmed break resets old evidence.
 
-    Never use the latest, possibly incomplete candle as confirmation. An
+    Only a still-open daily candle is excluded from confirmation. An
     approach from above is eligible for observation before a bounce confirms.
     Each price is compared with its own session's projected line value.
     """
@@ -36,8 +37,8 @@ def support_evidence(drawing, df, dates):
         return None
     # This is current screening of a user-drawn line, not a historical
     # backtest. Its second anchor is not the start of its support role.
-    start = max(0, len(df)-ROLE_LOOKBACK-1, min(anchors)+1)
-    stop = len(df)-1
+    stop = completed_daily_count(df)
+    start = max(0, stop-ROLE_LOOKBACK, min(anchors)+1)
     if stop-start < 10:
         return None
     first, final = line_values(drawing, dates, start, stop-1)
@@ -145,34 +146,78 @@ def check_symbol(stock, drawings, threshold=1.0, df=None):
     return result, skipped, df.index[-1].strftime("%Y-%m-%d")
 
 
-def scan_recommendations(snapshot):
+def check_scheduled_symbol(stock, drawings, now=None):
+    """Fetch once for both independent recommendation strategies."""
+    from api.ma256 import check_ma256
+    df=fetch_candles(stock['code'],count=history_count(drawings))
+    if df.empty:raise ValueError('Empty candles')
+    trend=None;ma=None;skipped=0;trend_failed=False;ma_failed=False
+    date=df.index[-1].strftime('%Y-%m-%d')
+    if any(d.get('type')=='trendline' for d in drawings):
+        try:trend,skipped,date=check_symbol(stock,drawings,df=df)
+        except Exception:trend_failed=True
+    try:ma=check_ma256(stock,df,now=now)
+    except Exception:ma_failed=True
+    return trend,skipped,date,ma,trend_failed,ma_failed
+
+
+def scan_recommendations(snapshot, time_budget=None, include_256=False, now=None):
     started = perf_counter()
     stocks = {s["code"]: s for s in snapshot["stocks"]}
-    targets = {code: drawings
+    trend_targets = {code: drawings
                for code, drawings in snapshot.get("drawings", {}).items()
                if code not in {"KOSPI", "KOSDAQ"} and code in stocks
                and any(d.get("type") == "trendline" for d in drawings)}
+    targets = ({code:drawings for code,drawings in snapshot.get('drawings',{}).items()
+                if code in stocks and code not in {'KOSPI','KOSDAQ'}} if include_256 else trend_targets)
     results, failed, skipped, dates = [], 0, 0, set()
+    ma_results,ma_failed=[],0
     # No GUI, indicators or rendering. Fetch independent symbols concurrently.
-    with ThreadPoolExecutor(max_workers=12) as pool:
-        futures = {pool.submit(check_symbol, stocks[code], drawings): code
-                   for code, drawings in targets.items()}
-        for future in as_completed(futures):
-            try:
-                result, missing, date = future.result()
-                skipped += missing
-                dates.add(date)
-                if result is not None:
-                    results.append(result)
-            except Exception:
-                failed += 1
-                logger.exception("recommendation_fetch_failed symbol=%s", futures[future])
+    pool = ThreadPoolExecutor(max_workers=12)
+    timed_out = False
+    processed = set()
+    try:
+        futures = {(pool.submit(check_scheduled_symbol,stocks[code],drawings,now) if include_256
+                    else pool.submit(check_symbol,stocks[code],drawings)):code
+                   for code,drawings in targets.items()}
+        try:
+            for future in as_completed(futures, timeout=time_budget):
+                processed.add(future)
+                try:
+                    if include_256:
+                        result,missing,date,ma,trend_error,ma_error=future.result()
+                        failed+=int(trend_error);ma_failed+=int(ma_error)
+                        if ma is not None:ma_results.append(ma)
+                    else:
+                        result, missing, date = future.result()
+                    skipped += missing
+                    dates.add(date)
+                    if result is not None:
+                        results.append(result)
+                except Exception:
+                    failed += int(futures[future] in trend_targets)
+                    if include_256:ma_failed+=1
+                    logger.exception("recommendation_fetch_failed symbol=%s", futures[future])
+        except FuturesTimeoutError:
+            timed_out = True
+            failed += sum(futures[f] in trend_targets for f in futures if f not in processed)
+            if include_256:ma_failed+=len(futures)-len(processed)
+            for future in futures:
+                if future not in processed:future.cancel()
+            logger.warning('recommendation_scan_budget_exhausted remaining=%d',len(futures)-len(processed))
+    finally:
+        pool.shutdown(wait=not timed_out,cancel_futures=True)
     results.sort(key=lambda r: (abs(r["gap"]), r["code"]))
     logger.info("recommendation_timing targets=%d matched=%d failed=%d skipped_lines=%d total_ms=%.1f",
                 len(targets), len(results), failed, skipped, (perf_counter()-started)*1000)
-    return {"results": results, "total": len(targets), "failed": failed,
+    scan = {"results": results, "total": len(trend_targets), "failed": failed,
             "skipped": skipped, "dates": sorted(dates),
             "checked_at": datetime.now(ZoneInfo("Asia/Seoul")).strftime("%m-%d %H:%M")}
+    if include_256:
+        ma_results.sort(key=lambda r:(r['kind']!='pullback',r['cross_age'],abs(r['gap5_pct']),r['code']))
+        scan['ma256']={'results':ma_results,'total':len(targets),'failed':ma_failed,
+                       'dates':sorted(dates),'checked_at':scan['checked_at']}
+    return scan
 
 
 def recommendation_text(scan, results=None, start_index=0, page_label=""):

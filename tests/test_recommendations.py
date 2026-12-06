@@ -8,6 +8,10 @@ from api.recommendations import check_symbol, scan_recommendations, support_evid
 
 class RecommendationTests(unittest.TestCase):
     def setUp(self):
+        # Existing fixtures model a live last bar; their outcome must not
+        # depend on the real date on the machine running the suite.
+        live = patch('api.recommendations.completed_daily_count',side_effect=lambda df:len(df)-1)
+        live.start();self.addCleanup(live.stop)
         self.df = pd.DataFrame({"Close": 102.0, "Low": 101.0}, index=pd.bdate_range("2026-08-01", periods=41))
         for idx in (10, 20):
             self.df.iloc[idx] = [100.3, 100.0]
@@ -117,7 +121,7 @@ class RecommendationTests(unittest.TestCase):
         self.df.iloc[-1] = [100.5, 100]
         self.assertIsNone(check_symbol(self.stock, [self.line], df=self.df)[0])
 
-    def test_latest_bar_cannot_confirm_bounce(self):
+    def test_live_latest_bar_cannot_confirm_bounce(self):
         self.df["Low"] = 101
         self.df.iloc[-2] = [100.3, 100]
         self.df.iloc[-1] = [101, 100]

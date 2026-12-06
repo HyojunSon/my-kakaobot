@@ -1,0 +1,644 @@
+{
+  "screener_version": "256-bowl-3",
+  "as_of_close": "2026-12-04",
+  "deployment_mode": "watch_only",
+  "profitability_verified": false,
+  "independent_validation": false,
+  "reports": {
+    "original_400bar_universe": {
+      "mode": "exploratory_reused_snapshot",
+      "independent_validation": false,
+      "thresholds_tuned_on_results": false,
+      "cost": 0.003,
+      "entry": "next_session_open",
+      "parameters": {
+        "long_period": 224,
+        "minimum_bars": 320,
+        "base_window": 80,
+        "peak_window": 60,
+        "minimum_base": 60,
+        "minimum_drop_pct": 20,
+        "minimum_under_long_pct": 10,
+        "maximum_base_spread_pct": 35,
+        "minimum_below_fraction": 0.7,
+        "maximum_base_volume_ratio": 1.1,
+        "maximum_seed_gap_pct": 0.5,
+        "break_clearance_pct": 0.5,
+        "break_lookback": 20,
+        "prior256_lookback": 60,
+        "maximum_close_break_pct": 1,
+        "maximum_extension_pct": 5
+      },
+      "coverage": {
+        "cached": 4041,
+        "at_least_320": 3650,
+        "stable_224_seed": 1231,
+        "v2_current": 6
+      },
+      "current": [],
+      "results": {
+        "v2_baseline": {
+          "5": {
+            "n": 330,
+            "symbols": 277,
+            "dates": 66,
+            "up_after_cost_pct": 39.696969696969695,
+            "mean_return_pct": -0.4079908967134443,
+            "equal_date_return_pct": -1.4397277511366553,
+            "date_bootstrap_ci95": [
+              -2.8379890622769692,
+              -0.044218854324008856
+            ],
+            "first_signal": "2026-08-07",
+            "last_signal": "2026-11-27"
+          },
+          "10": {
+            "n": 314,
+            "symbols": 272,
+            "dates": 61,
+            "up_after_cost_pct": 38.21656050955414,
+            "mean_return_pct": -0.4598347479829973,
+            "equal_date_return_pct": -1.189331017037107,
+            "date_bootstrap_ci95": [
+              -2.8219940835486375,
+              0.48824813411771906
+            ],
+            "first_signal": "2026-08-07",
+            "last_signal": "2026-11-20"
+          },
+          "20": {
+            "n": 270,
+            "symbols": 249,
+            "dates": 49,
+            "up_after_cost_pct": 32.592592592592595,
+            "mean_return_pct": -3.1781273185044676,
+            "equal_date_return_pct": -3.684696501826705,
+            "date_bootstrap_ci95": [
+              -5.674360651299123,
+              -1.7906697386894317
+            ],
+            "first_signal": "2026-08-07",
+            "last_signal": "2026-11-06"
+          }
+        },
+        "bowl_all": {
+          "5": {
+            "n": 14,
+            "symbols": 8,
+            "dates": 13,
+            "up_after_cost_pct": 28.57142857142857,
+            "mean_return_pct": -1.378467508295959,
+            "equal_date_return_pct": -1.3386489628729403,
+            "date_bootstrap_ci95": null,
+            "first_signal": "2026-08-24",
+            "last_signal": "2026-11-27"
+          },
+          "10": {
+            "n": 10,
+            "symbols": 7,
+            "dates": 10,
+            "up_after_cost_pct": 60.0,
+            "mean_return_pct": -0.20070863781513024,
+            "equal_date_return_pct": -0.20070863781513,
+            "date_bootstrap_ci95": null,
+            "first_signal": "2026-08-24",
+            "last_signal": "2026-11-18"
+          },
+          "20": {
+            "n": 8,
+            "symbols": 7,
+            "dates": 8,
+            "up_after_cost_pct": 62.5,
+            "mean_return_pct": -0.39956841674736965,
+            "equal_date_return_pct": -0.39956841674736954,
+            "date_bootstrap_ci95": null,
+            "first_signal": "2026-08-24",
+            "last_signal": "2026-10-19"
+          }
+        },
+        "bowl_prepare": {
+          "5": {
+            "n": 3,
+            "symbols": 3,
+            "dates": 3,
+            "up_after_cost_pct": 0.0,
+            "mean_return_pct": -3.5027573524603284,
+            "equal_date_return_pct": -3.5027573524603284,
+            "date_bootstrap_ci95": null,
+            "first_signal": "2026-09-14",
+            "last_signal": "2026-11-18"
+          },
+          "10": {
+            "n": 3,
+            "symbols": 3,
+            "dates": 3,
+            "up_after_cost_pct": 66.66666666666666,
+            "mean_return_pct": 2.2104818718223114,
+            "equal_date_return_pct": 2.2104818718223114,
+            "date_bootstrap_ci95": null,
+            "first_signal": "2026-09-14",
+            "last_signal": "2026-11-18"
+          },
+          "20": {
+            "n": 2,
+            "symbols": 2,
+            "dates": 2,
+            "up_after_cost_pct": 50.0,
+            "mean_return_pct": 0.21231960542733042,
+            "equal_date_return_pct": 0.21231960542733042,
+            "date_bootstrap_ci95": null,
+            "first_signal": "2026-09-14",
+            "last_signal": "2026-10-19"
+          }
+        },
+        "bowl_third": {
+          "5": {
+            "n": 11,
+            "symbols": 6,
+            "dates": 10,
+            "up_after_cost_pct": 36.36363636363637,
+            "mean_return_pct": -0.7991157326147671,
+            "equal_date_return_pct": -0.689416445996724,
+            "date_bootstrap_ci95": null,
+            "first_signal": "2026-08-24",
+            "last_signal": "2026-11-27"
+          },
+          "10": {
+            "n": 7,
+            "symbols": 5,
+            "dates": 7,
+            "up_after_cost_pct": 57.14285714285714,
+            "mean_return_pct": -1.2340759990883192,
+            "equal_date_return_pct": -1.2340759990883192,
+            "date_bootstrap_ci95": null,
+            "first_signal": "2026-08-24",
+            "last_signal": "2026-10-27"
+          },
+          "20": {
+            "n": 6,
+            "symbols": 5,
+            "dates": 6,
+            "up_after_cost_pct": 66.66666666666666,
+            "mean_return_pct": -0.603531090805603,
+            "equal_date_return_pct": -0.6035310908056029,
+            "date_bootstrap_ci95": null,
+            "first_signal": "2026-08-24",
+            "last_signal": "2026-10-14"
+          }
+        },
+        "bowl_breakout_only": {
+          "5": {
+            "n": 5,
+            "symbols": 5,
+            "dates": 5,
+            "up_after_cost_pct": 60.0,
+            "mean_return_pct": 0.6110902721487804,
+            "equal_date_return_pct": 0.6110902721487802,
+            "date_bootstrap_ci95": null,
+            "first_signal": "2026-08-24",
+            "last_signal": "2026-10-14"
+          },
+          "10": {
+            "n": 5,
+            "symbols": 5,
+            "dates": 5,
+            "up_after_cost_pct": 80.0,
+            "mean_return_pct": 1.3579798757861572,
+            "equal_date_return_pct": 1.3579798757861572,
+            "date_bootstrap_ci95": null,
+            "first_signal": "2026-08-24",
+            "last_signal": "2026-10-14"
+          },
+          "20": {
+            "n": 5,
+            "symbols": 5,
+            "dates": 5,
+            "up_after_cost_pct": 60.0,
+            "mean_return_pct": -1.443940279263755,
+            "equal_date_return_pct": -1.443940279263755,
+            "date_bootstrap_ci95": null,
+            "first_signal": "2026-08-24",
+            "last_signal": "2026-10-14"
+          }
+        },
+        "bowl_retest_only": {
+          "5": {
+            "n": 9,
+            "symbols": 5,
+            "dates": 9,
+            "up_after_cost_pct": 22.22222222222222,
+            "mean_return_pct": -1.947850078772608,
+            "equal_date_return_pct": -1.947850078772608,
+            "date_bootstrap_ci95": null,
+            "first_signal": "2026-08-26",
+            "last_signal": "2026-11-27"
+          },
+          "10": {
+            "n": 6,
+            "symbols": 4,
+            "dates": 6,
+            "up_after_cost_pct": 33.33333333333333,
+            "mean_return_pct": -3.2461846332970516,
+            "equal_date_return_pct": -3.2461846332970516,
+            "date_bootstrap_ci95": null,
+            "first_signal": "2026-08-26",
+            "last_signal": "2026-10-27"
+          },
+          "20": {
+            "n": 4,
+            "symbols": 4,
+            "dates": 4,
+            "up_after_cost_pct": 50.0,
+            "mean_return_pct": -1.9497328346057161,
+            "equal_date_return_pct": -1.9497328346057163,
+            "date_bootstrap_ci95": null,
+            "first_signal": "2026-08-26",
+            "last_signal": "2026-10-13"
+          }
+        },
+        "bowl_resume_only": {
+          "5": {
+            "n": 0,
+            "dates": 0
+          },
+          "10": {
+            "n": 0,
+            "dates": 0
+          },
+          "20": {
+            "n": 0,
+            "dates": 0
+          }
+        }
+      },
+      "limitations": [
+        "400-bar bootstrap snapshot limits 224-EMA history and evaluation span",
+        "seed-sensitivity check is not proof of convergence to an infinitely warmed EMA",
+        "same snapshot used for prior development; no unseen holdout or probability claim",
+        "current-listed universe survivorship bias and adjusted-history limitations",
+        "no intraday execution, limit locks or slippage simulation",
+        "OHLCV cannot prove accumulation by particular investors",
+        "Below 20 signal dates no bootstrap interval is reported; small samples cannot establish a win rate"
+      ],
+      "seconds": 91.17
+    },
+    "enriched_30_symbol_panel": {
+      "mode": "exploratory_declared_panel",
+      "independent_validation": false,
+      "thresholds_tuned_on_results": false,
+      "cost": 0.003,
+      "entry": "next_session_open",
+      "parameters": {
+        "long_period": 224,
+        "minimum_bars": 320,
+        "base_window": 80,
+        "peak_window": 60,
+        "minimum_base": 60,
+        "minimum_drop_pct": 20,
+        "minimum_under_long_pct": 10,
+        "maximum_base_spread_pct": 35,
+        "minimum_below_fraction": 0.7,
+        "maximum_base_volume_ratio": 1.1,
+        "maximum_seed_gap_pct": 0.5,
+        "break_clearance_pct": 0.5,
+        "break_lookback": 20,
+        "prior256_lookback": 60,
+        "maximum_close_break_pct": 1,
+        "maximum_extension_pct": 5
+      },
+      "coverage": {
+        "cached": 30,
+        "at_least_320": 30,
+        "stable_224_seed": 29,
+        "v2_current": 6
+      },
+      "current": [],
+      "results": {
+        "v2_baseline": {
+          "5": {
+            "n": 61,
+            "symbols": 19,
+            "dates": 53,
+            "up_after_cost_pct": 40.98360655737705,
+            "mean_return_pct": -1.0294813577550248,
+            "equal_date_return_pct": -0.8525026468266602,
+            "date_bootstrap_ci95": [
+              -1.9662950634941265,
+              0.2512543660446286
+            ],
+            "first_signal": "2024-02-23",
+            "last_signal": "2026-11-16"
+          },
+          "10": {
+            "n": 58,
+            "symbols": 19,
+            "dates": 51,
+            "up_after_cost_pct": 37.93103448275862,
+            "mean_return_pct": -1.9753412589922652,
+            "equal_date_return_pct": -1.7106332691075299,
+            "date_bootstrap_ci95": [
+              -3.247561027171839,
+              -0.23064339400214232
+            ],
+            "first_signal": "2024-02-23",
+            "last_signal": "2026-11-16"
+          },
+          "20": {
+            "n": 52,
+            "symbols": 19,
+            "dates": 45,
+            "up_after_cost_pct": 48.07692307692308,
+            "mean_return_pct": -0.3621003797028892,
+            "equal_date_return_pct": -0.3871434785486026,
+            "date_bootstrap_ci95": [
+              -3.336572381651896,
+              2.7351006864957146
+            ],
+            "first_signal": "2024-02-23",
+            "last_signal": "2026-11-02"
+          }
+        },
+        "bowl_all": {
+          "5": {
+            "n": 5,
+            "symbols": 5,
+            "dates": 5,
+            "up_after_cost_pct": 40.0,
+            "mean_return_pct": 0.515599106242173,
+            "equal_date_return_pct": 0.515599106242173,
+            "date_bootstrap_ci95": null,
+            "first_signal": "2024-09-03",
+            "last_signal": "2025-08-04"
+          },
+          "10": {
+            "n": 5,
+            "symbols": 5,
+            "dates": 5,
+            "up_after_cost_pct": 80.0,
+            "mean_return_pct": 1.4735491705622585,
+            "equal_date_return_pct": 1.4735491705622583,
+            "date_bootstrap_ci95": null,
+            "first_signal": "2024-09-03",
+            "last_signal": "2025-08-04"
+          },
+          "20": {
+            "n": 5,
+            "symbols": 5,
+            "dates": 5,
+            "up_after_cost_pct": 60.0,
+            "mean_return_pct": 1.3833433712577345,
+            "equal_date_return_pct": 1.3833433712577345,
+            "date_bootstrap_ci95": null,
+            "first_signal": "2024-09-03",
+            "last_signal": "2025-08-04"
+          }
+        },
+        "bowl_prepare": {
+          "5": {
+            "n": 1,
+            "symbols": 1,
+            "dates": 1,
+            "up_after_cost_pct": 0.0,
+            "mean_return_pct": -6.812605042016806,
+            "equal_date_return_pct": -6.812605042016806,
+            "date_bootstrap_ci95": null,
+            "first_signal": "2024-11-26",
+            "last_signal": "2024-11-26"
+          },
+          "10": {
+            "n": 1,
+            "symbols": 1,
+            "dates": 1,
+            "up_after_cost_pct": 0.0,
+            "mean_return_pct": -11.749579831932778,
+            "equal_date_return_pct": -11.749579831932778,
+            "date_bootstrap_ci95": null,
+            "first_signal": "2024-11-26",
+            "last_signal": "2024-11-26"
+          },
+          "20": {
+            "n": 1,
+            "symbols": 1,
+            "dates": 1,
+            "up_after_cost_pct": 0.0,
+            "mean_return_pct": -9.018487394957988,
+            "equal_date_return_pct": -9.018487394957988,
+            "date_bootstrap_ci95": null,
+            "first_signal": "2024-11-26",
+            "last_signal": "2024-11-26"
+          }
+        },
+        "bowl_third": {
+          "5": {
+            "n": 4,
+            "symbols": 4,
+            "dates": 4,
+            "up_after_cost_pct": 50.0,
+            "mean_return_pct": 2.3476501433069177,
+            "equal_date_return_pct": 2.3476501433069177,
+            "date_bootstrap_ci95": null,
+            "first_signal": "2024-09-03",
+            "last_signal": "2025-08-04"
+          },
+          "10": {
+            "n": 4,
+            "symbols": 4,
+            "dates": 4,
+            "up_after_cost_pct": 100.0,
+            "mean_return_pct": 4.779331421186018,
+            "equal_date_return_pct": 4.779331421186017,
+            "date_bootstrap_ci95": null,
+            "first_signal": "2024-09-03",
+            "last_signal": "2025-08-04"
+          },
+          "20": {
+            "n": 4,
+            "symbols": 4,
+            "dates": 4,
+            "up_after_cost_pct": 75.0,
+            "mean_return_pct": 3.9838010628116653,
+            "equal_date_return_pct": 3.9838010628116653,
+            "date_bootstrap_ci95": null,
+            "first_signal": "2024-09-03",
+            "last_signal": "2025-08-04"
+          }
+        },
+        "bowl_breakout_only": {
+          "5": {
+            "n": 3,
+            "symbols": 3,
+            "dates": 3,
+            "up_after_cost_pct": 66.66666666666666,
+            "mean_return_pct": 3.308447452421744,
+            "equal_date_return_pct": 3.308447452421744,
+            "date_bootstrap_ci95": null,
+            "first_signal": "2024-09-03",
+            "last_signal": "2025-01-03"
+          },
+          "10": {
+            "n": 3,
+            "symbols": 3,
+            "dates": 3,
+            "up_after_cost_pct": 100.0,
+            "mean_return_pct": 5.533474758764456,
+            "equal_date_return_pct": 5.533474758764456,
+            "date_bootstrap_ci95": null,
+            "first_signal": "2024-09-03",
+            "last_signal": "2025-01-03"
+          },
+          "20": {
+            "n": 3,
+            "symbols": 3,
+            "dates": 3,
+            "up_after_cost_pct": 66.66666666666666,
+            "mean_return_pct": 4.3162730915736125,
+            "equal_date_return_pct": 4.3162730915736125,
+            "date_bootstrap_ci95": null,
+            "first_signal": "2024-09-03",
+            "last_signal": "2025-01-03"
+          }
+        },
+        "bowl_retest_only": {
+          "5": {
+            "n": 4,
+            "symbols": 4,
+            "dates": 4,
+            "up_after_cost_pct": 50.0,
+            "mean_return_pct": 1.6826792340780385,
+            "equal_date_return_pct": 1.6826792340780385,
+            "date_bootstrap_ci95": null,
+            "first_signal": "2024-09-04",
+            "last_signal": "2025-08-04"
+          },
+          "10": {
+            "n": 4,
+            "symbols": 4,
+            "dates": 4,
+            "up_after_cost_pct": 75.0,
+            "mean_return_pct": 5.203876097366386,
+            "equal_date_return_pct": 5.203876097366386,
+            "date_bootstrap_ci95": null,
+            "first_signal": "2024-09-04",
+            "last_signal": "2025-08-04"
+          },
+          "20": {
+            "n": 4,
+            "symbols": 4,
+            "dates": 4,
+            "up_after_cost_pct": 75.0,
+            "mean_return_pct": 3.489288218539044,
+            "equal_date_return_pct": 3.4892882185390435,
+            "date_bootstrap_ci95": null,
+            "first_signal": "2024-09-04",
+            "last_signal": "2025-08-04"
+          }
+        },
+        "bowl_resume_only": {
+          "5": {
+            "n": 1,
+            "symbols": 1,
+            "dates": 1,
+            "up_after_cost_pct": 100.0,
+            "mean_return_pct": 4.477594728171342,
+            "equal_date_return_pct": 4.477594728171342,
+            "date_bootstrap_ci95": null,
+            "first_signal": "2025-01-07",
+            "last_signal": "2025-01-07"
+          },
+          "10": {
+            "n": 1,
+            "symbols": 1,
+            "dates": 1,
+            "up_after_cost_pct": 100.0,
+            "mean_return_pct": 2.335914332784184,
+            "equal_date_return_pct": 2.335914332784184,
+            "date_bootstrap_ci95": null,
+            "first_signal": "2025-01-07",
+            "last_signal": "2025-01-07"
+          },
+          "20": {
+            "n": 1,
+            "symbols": 1,
+            "dates": 1,
+            "up_after_cost_pct": 100.0,
+            "mean_return_pct": 0.2766062602965416,
+            "equal_date_return_pct": 0.2766062602965416,
+            "date_bootstrap_ci95": null,
+            "first_signal": "2025-01-07",
+            "last_signal": "2025-01-07"
+          }
+        }
+      },
+      "limitations": [
+        "Panel requested up to 1,000 bars; newly listed symbols may have less history",
+        "seed-sensitivity check is not proof of convergence to an infinitely warmed EMA",
+        "same snapshot used for prior development; no unseen holdout or probability claim",
+        "current-listed universe survivorship bias and adjusted-history limitations",
+        "no intraday execution, limit locks or slippage simulation",
+        "OHLCV cannot prove accumulation by particular investors",
+        "Declared 30-symbol panel is not a full-market or random-sample backtest",
+        "Below 20 signal dates no bootstrap interval is reported; small samples cannot establish a win rate"
+      ],
+      "seconds": 1.05,
+      "scope": "declared_panel",
+      "panel_definition": {
+        "previous_watchlist": [
+          "000815",
+          "02826K",
+          "085670",
+          "185750",
+          "251600",
+          "486450"
+        ],
+        "fixed_controls": [
+          "005930",
+          "000660",
+          "105560",
+          "000270",
+          "005380",
+          "035420",
+          "066570",
+          "051910",
+          "012450",
+          "055550",
+          "086790",
+          "017670",
+          "005490",
+          "009540",
+          "042660",
+          "010140",
+          "003550",
+          "006400",
+          "068270",
+          "207940",
+          "015760",
+          "096770",
+          "032830",
+          "033780"
+        ]
+      }
+    }
+  },
+  "sources": [
+    "https://lilys.ai/ko/notes/835963",
+    "https://lilys.ai/ko/notes/835878",
+    "https://xn--6j1bp61aksejsj.com/article/주식단테-무료-기법강의/8/67404/"
+  ],
+  "functional_cases": [
+    {
+      "code": "003550",
+      "name": "LG",
+      "breakout": "2024-09-03"
+    },
+    {
+      "code": "035420",
+      "name": "NAVER",
+      "breakout": "2024-11-12"
+    },
+    {
+      "code": "096770",
+      "name": "SK이노베이션",
+      "breakout": "2025-01-03"
+    }
+  ]
+}

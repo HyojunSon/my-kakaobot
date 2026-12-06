@@ -1,0 +1,159 @@
+"""KRX-session scheduled recommendations using the existing recommendation scan."""
+import hashlib
+import logging
+import os
+import re
+import time
+from datetime import datetime,timedelta
+from functools import lru_cache
+from zoneinfo import ZoneInfo
+import requests
+from api.notification_store import NotificationStore
+
+logger=logging.getLogger(__name__)
+KST=ZoneInfo('Asia/Seoul')
+SLOTS={'1430':(14,30),'1900':(19,0)}
+
+
+@lru_cache(maxsize=4)
+def _calendar(year):
+    import exchange_calendars as calendars
+    return calendars.get_calendar('XKRX',start=f'{year-1}-01-01',end=f'{year+1}-12-31')
+
+
+def is_trading_day(day):
+    return day.weekday()<5 and bool(_calendar(day.year).is_session(day.isoformat()))
+
+
+class TelegramDeliveryError(RuntimeError):
+    def __init__(self,ambiguous=False):
+        super().__init__('Telegram delivery could not be confirmed')
+        self.ambiguous=ambiguous
+
+
+def send_message(bot_token,chat_id,text,timeout=8):
+    # Do not raise/log requests exceptions: their URL contains the bot token.
+    try:
+        response=requests.post(f'https://api.telegram.org/bot{bot_token}/sendMessage',
+            json={'chat_id':chat_id,'text':text,'link_preview_options':{'is_disabled':True}},
+            timeout=(2,timeout),allow_redirects=False)
+    except requests.ConnectTimeout:
+        raise TelegramDeliveryError(False) from None
+    except requests.RequestException:
+        raise TelegramDeliveryError(True) from None
+    try:body=response.json()
+    except ValueError:raise TelegramDeliveryError(True) from None
+    if response.status_code==200 and body.get('ok') is True:
+        message_id=body.get('result',{}).get('message_id')
+        if isinstance(message_id,int):return message_id
+        raise TelegramDeliveryError(True)
+    raise TelegramDeliveryError(response.status_code>=500 or response.status_code==200)
+
+
+def split_telegram_text(text,limit=4096):
+    """Telegram counts UTF-16 units; never split a Unicode code point."""
+    chunks=[];current='';units=0
+    for line in text.splitlines(keepends=True):
+        count=len(line.encode('utf-16-le'))//2
+        if current and units+count>limit:
+            chunks.append(current.rstrip());current='';units=0
+        if count<=limit:
+            current+=line;units+=count
+        else:
+            for char in line:
+                count=len(char.encode('utf-16-le'))//2
+                if units+count>limit:
+                    chunks.append(current.rstrip());current='';units=0
+                current+=char;units+=count
+    if current.strip():chunks.append(current.rstrip())
+    return chunks
+
+
+def notification_messages(scan,slot,now):
+    from api.recommendations import recommendation_pages
+    from api.ma256 import ma256_messages
+    prefix=f"손형머니MTS · {slot[:2]}:{slot[2:]} 정기 추천\n실행 {now:%Y-%m-%d %H:%M} KST\n\n"
+    messages=[]
+    if scan['results']:
+        messages.extend(text for body,stocks in recommendation_pages(scan,max_chars=3400)
+                        for text in split_telegram_text(prefix+'【추세선 기반 추천】\n'+body))
+    ma=scan.get('ma256',{'results':[],'failed':0})
+    if ma['results']:
+        messages.extend(text for body in ma256_messages(ma)
+                        for text in split_telegram_text(prefix+'【256형 선별 관찰후보】\n'+body))
+    if messages and (scan['failed'] or ma['failed']):
+        messages[-1]+=f"\n검색 누락: 추세선 {scan['failed']}종목 / 256형 {ma['failed']}종목. 전체 검색 결과가 아닐 수 있습니다."
+        messages=[part for message in messages for part in split_telegram_text(message)]
+    return messages
+
+
+def telegram_settings():
+    token=os.environ.get('TELEGRAM_BOT_TOKEN','').strip()
+    chat=os.environ.get('TELEGRAM_CHAT_ID','').strip()
+    if not re.fullmatch(r'\d+:[A-Za-z0-9_-]+',token) or not re.fullmatch(r'-?\d+|@[A-Za-z0-9_]{5,}',chat):
+        raise ValueError('Telegram server settings are incomplete')
+    return token,chat
+
+
+def run_notification(slot,now=None,delivery_budget=50):
+    now=(now or datetime.now(KST)).astimezone(KST)
+    if slot not in SLOTS:raise ValueError('Unknown notification slot')
+    hour,minute=SLOTS[slot];scheduled=now.replace(hour=hour,minute=minute,second=0,microsecond=0)
+    # Permit a delayed scheduler invocation, but not an early or stale replay.
+    if not timedelta(0)<=now-scheduled<timedelta(hours=2):
+        return {'status':'skipped','reason':'outside_slot_window'}
+    if not is_trading_day(now.date()):
+        return {'status':'skipped','reason':'market_closed'}
+    bot_token,chat_id=telegram_settings()
+    recipient=hashlib.sha256(chat_id.encode()).hexdigest()[:16]
+    key=f'{now.date()}:{slot}:{recipient}'
+    store=NotificationStore()
+    if not store.claim(key):return {'status':'skipped','reason':store.row['status']}
+    # Never resume an older partial delivery containing broad legacy signals.
+    prepared=store.row.get('messages') or []
+    if any('【256형 기반 추천】' in message or '256형 이평선 전환 후보' in message
+           or '256형 선별 관찰 후보 · EMA 5/20/60' in message for message in prepared):
+        store.fail(uncertain=True)
+        return {'status':'skipped','reason':'retired_256_policy_requires_review'}
+    outbound=False;deadline=time.monotonic()+delivery_budget
+    try:
+        if store.row.get('messages') is None:
+            from api.chart_service import load_snapshot
+            from api.recommendations import scan_recommendations
+            from api.market_worker import cached_market_scan
+            # Never fetch the entire market inside a Vercel invocation.
+            ma_scan=cached_market_scan(slot,now)
+            scan=scan_recommendations(load_snapshot(),time_budget=30)
+            scan['ma256']=ma_scan
+            # An all-failed scan is an error, never a successful empty result.
+            ma=scan.get('ma256',{'results':[],'failed':0})
+            if not scan['results'] and not ma['results'] and (scan['failed'] or ma['failed']):
+                raise RuntimeError('All recommendation quote requests failed')
+            messages=notification_messages(scan,slot,now)
+            store.prepare(messages)
+        messages=store.row['messages']
+        last_send=None
+        while store.row['next_part']<len(messages):
+            if last_send is not None:
+                time.sleep(max(0,1.05-(time.monotonic()-last_send)))
+            remaining=deadline-time.monotonic()
+            if remaining<12:raise RuntimeError('Notification execution budget exhausted')
+            part=store.row['next_part']
+            store.start_part()
+            outbound=True
+            message_id=send_message(bot_token,chat_id,messages[part],timeout=min(8,remaining-4))
+            last_send=time.monotonic()
+            store.acknowledge(message_id)
+            outbound=False
+        store.finish()
+        logger.info('telegram_notification slot=%s status=%s parts=%d',slot,store.row['status'],len(messages))
+        return {'status':store.row['status'],'parts':len(messages)}
+    except TelegramDeliveryError as error:
+        try:store.fail(uncertain=error.ambiguous)
+        except Exception:pass
+        # Surface a safe exception to the scheduler; never expose the bot URL.
+        raise RuntimeError('Telegram delivery uncertain' if error.ambiguous else 'Telegram delivery rejected') from None
+    except Exception:
+        try:store.fail(uncertain=outbound)
+        except Exception:pass
+        raise RuntimeError('Scheduled recommendation delivery failed') from None

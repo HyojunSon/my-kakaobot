@@ -1,9 +1,10 @@
 import logging
+import asyncio
 import os
 import re
 import secrets
 from time import perf_counter
-from fastapi import BackgroundTasks, FastAPI, HTTPException, Request
+from fastapi import BackgroundTasks, FastAPI, HTTPException, Request, Header
 from urllib.parse import urlparse
 from fastapi.responses import Response
 from starlette.concurrency import run_in_threadpool
@@ -14,6 +15,7 @@ from api.message_layout import chart_bubbles
 app = FastAPI()
 logger = logging.getLogger(__name__)
 logger.setLevel(logging.INFO)
+SYNCHRONOUS_CHART_BUDGET = 3.0
 
 
 @app.middleware("http")
@@ -102,9 +104,99 @@ def chart_response(stock, snapshot, image_url):
 def send_chart_analysis(callback_url, stock, snapshot, image_url):
     post_callback(callback_url, chart_response(stock, snapshot, image_url))
 
+
+def send_chart_request(callback_url, query, base):
+    try:
+        snapshot = load_snapshot()
+        stock = resolve_stock(query, snapshot)
+        if stock is None:
+            response = text_response("등록된 정확한 종목명 또는 6자리 종목코드를 입력해 주세요.")
+        else:
+            image_url = f"{base}/api/chart/{stock['code']}.png?request={secrets.token_hex(12)}"
+            send_chart_analysis(callback_url, stock, snapshot, image_url)
+            return
+    except Exception:
+        logger.exception("Chart callback preparation failed")
+        response = text_response("차트 분석 데이터를 불러오지 못했습니다. 잠시 후 다시 요청해 주세요.")
+    post_callback(callback_url, response)
+
+
+def prepare_chart_reply(query, base):
+    try:
+        snapshot = load_snapshot()
+        stock = resolve_stock(query, snapshot)
+    except Exception:
+        logger.exception("Snapshot unavailable")
+        return text_response("차트 분석 데이터를 불러오지 못했습니다. 잠시 후 다시 요청해 주세요.")
+    if stock is None:
+        return text_response("등록된 정확한 종목명 또는 6자리 종목코드를 입력해 주세요.")
+    image_url = f"{base}/api/chart/{stock['code']}.png?request={secrets.token_hex(12)}"
+    return chart_response(stock, snapshot, image_url)
+
+
+async def finish_chart_reply(task):
+    try:
+        await task
+    except Exception:
+        logger.exception("Deferred chart preparation failed")
+
 @app.get("/")
 def root():
     return {"status": "ok"}
+
+
+def authorize_telegram(authorization):
+    secret = os.environ.get('CRON_SECRET','')
+    if not secret:
+        raise HTTPException(503,'Scheduled notifications are not configured')
+    if not secrets.compare_digest(authorization.encode(),('Bearer '+secret).encode()):
+        raise HTTPException(401,'Unauthorized scheduler request')
+
+
+@app.get('/api/telegram/status')
+def telegram_status(authorization: str = Header(default='')):
+    authorize_telegram(authorization)
+    from api.telegram_notifications import telegram_settings
+    from api.notification_store import NotificationStore
+    try:
+        telegram_settings()
+        NotificationStore()._request('GET',{'select':'run_key,status,messages,next_part,inflight_part','limit':'0'})
+        from api.market_cache_store import MarketCacheStore
+        cache=MarketCacheStore()
+        cache.request('GET','market_daily_cache',{'select':'symbol','limit':'0'})
+        cache.request('GET','ma256_scan_runs',{'select':'run_key','limit':'0'})
+        from api.ma256_features import SCREENER_VERSION
+        return {'ready':True,'strategies':['trendline','ma256'],
+                'times_kst':['14:30','19:00'],'universe':'full_catalog',
+                'scheduler':'external_market_worker','ma256_mode':'watch_only',
+                'ma256_version':SCREENER_VERSION}
+    except Exception:
+        raise HTTPException(503,'Check Telegram settings, Supabase server key and migrations 004/005') from None
+
+
+@app.post('/api/telegram/test')
+def telegram_test(authorization: str = Header(default='')):
+    authorize_telegram(authorization)
+    from api.telegram_notifications import telegram_settings,send_message
+    try:
+        token,chat=telegram_settings()
+        send_message(token,chat,'손형머니MTS 연결 테스트\n추세선 기반 추천 / 256형 선별 관찰후보를 구분해서 전송합니다.')
+        return {'status':'sent'}
+    except Exception:
+        raise HTTPException(503,'Telegram test failed; check bot settings and chat access') from None
+
+
+@app.get('/api/cron/telegram/{slot}')
+def scheduled_telegram(slot: str, authorization: str = Header(default='')):
+    authorize_telegram(authorization)
+    if slot not in {'1430','1900'}:
+        raise HTTPException(400,'Unknown notification slot')
+    from api.telegram_notifications import run_notification
+    try:
+        return run_notification(slot)
+    except Exception:
+        logger.error('Scheduled Telegram notification failed slot=%s',slot)
+        raise HTTPException(503,'Scheduled notification failed; inspect delivery state') from None
 
 @app.post("/api/chat")
 async def chat_handler(request: Request, background_tasks: BackgroundTasks):
@@ -135,23 +227,26 @@ async def chat_handler(request: Request, background_tasks: BackgroundTasks):
     match = re.fullmatch(r"/차트\s+(.+?)\s*", utterance.strip())
     if not match:
         return text_response("사용법: /차트 종목명 또는 /종목추천\n예: /차트 이뮨온시아")
-    try:
-        snapshot = await run_in_threadpool(load_snapshot)
-        stock = resolve_stock(match.group(1), snapshot)
-    except (OSError, ValueError):
-        logger.exception("Snapshot unavailable")
-        return text_response("차트 분석 데이터를 불러오지 못했습니다. 잠시 후 다시 요청해 주세요.")
-    if stock is None:
-        return text_response("등록된 정확한 종목명 또는 6자리 종목코드를 입력해 주세요.")
-    base = os.environ.get("PUBLIC_BASE_URL", str(request.base_url)).rstrip("/")
-    image_url = f"{base}/api/chart/{stock['code']}.png?request={secrets.token_hex(12)}"
     callback_url = body["userRequest"].get("callbackUrl")
+    base = os.environ.get("PUBLIC_BASE_URL", str(request.base_url)).rstrip("/")
     if isinstance(callback_url, str) and callback_url:
         if not valid_callback(callback_url):
             return text_response("카카오 콜백 주소를 확인할 수 없습니다.")
-        background_tasks.add_task(send_chart_analysis, callback_url, stock, snapshot, image_url)
+        background_tasks.add_task(send_chart_request, callback_url, match.group(1), base)
         return {"version": "2.0", "useCallback": True}
-    return await run_in_threadpool(chart_response, stock, snapshot, image_url)
+    task = asyncio.create_task(run_in_threadpool(prepare_chart_reply, match.group(1), base))
+    try:
+        return await asyncio.wait_for(asyncio.shield(task), timeout=SYNCHRONOUS_CHART_BUDGET)
+    except asyncio.TimeoutError:
+        # Keep the calculation alive after acknowledgement so a retry can use
+        # its geometry cache. No callback URL means no later message can be sent.
+        background_tasks.add_task(finish_chart_reply, task)
+        logger.warning("Synchronous chart deferred after response budget")
+        response = text_response("차트 분석이 지연되고 있습니다. 잠시 후 아래 버튼을 눌러 결과를 다시 확인해 주세요.")
+        response['template']['quickReplies'] = [{
+            'label': '분석 결과 다시 보기', 'action': 'message',
+            'messageText': utterance.strip()}]
+        return response
 
 @app.get("/api/chart/{symbol}.png")
 async def chart_image(symbol: str):

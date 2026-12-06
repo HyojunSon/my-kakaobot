@@ -13,7 +13,7 @@ def source_mode():
     return mode
 
 
-def fetch_analysis_rows():
+def server_connection():
     url = os.environ.get("SUPABASE_URL", "").rstrip("/")
     key = os.environ.get("SUPABASE_SECRET_KEY", "") or os.environ.get("SUPABASE_SERVICE_ROLE_KEY", "")
     parsed = urlparse(url)
@@ -25,6 +25,11 @@ def fetch_analysis_rows():
     # New sb_secret keys are not JWTs; legacy service-role JWTs are.
     if key.startswith("eyJ"):
         headers["Authorization"] = "Bearer "+key
+    return url, headers
+
+
+def fetch_analysis_rows():
+    url, headers = server_connection()
     rows, cursor = [], None
     while True:
         params = {"select": "symbol,name,drawings,revision,updated_at", "order": "symbol.asc", "limit": "500"}
