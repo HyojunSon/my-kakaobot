@@ -58,7 +58,11 @@ class MarketCacheStore:
     def save_scan(self,key,scan):
         self.request('POST','ma256_scan_runs',{'on_conflict':'run_key'},{'run_key':key,'scan':scan})
 
-    def read_scan(self,key):
+    def find_scan(self,key):
         rows=self.request('GET','ma256_scan_runs',{'select':'scan','run_key':'eq.'+key,'limit':'1'})
-        if not rows:raise RuntimeError('Full-market 256 scan not ready; run the market worker first')
-        return rows[0]['scan']
+        return rows[0]['scan'] if rows else None
+
+    def read_scan(self,key):
+        scan=self.find_scan(key)
+        if scan is None:raise RuntimeError('Full-market 256 scan not ready; run the market worker first')
+        return scan

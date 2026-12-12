@@ -72,7 +72,7 @@
 
 인증에는 로컬 `.env.telegram.local`의 `CRON_SECRET`을 사용합니다. `401`이면 로컬과 Vercel의 값이 다른지 확인하세요. `503`이면 Vercel 로그와 환경변수·SQL 실행을 확인하세요. 상태 확인은 메시지를 보내지 않으며, 테스트 발송은 매번 실행할 때 한 건씩 보냅니다. 코드만 수정한 현재 단계에서는 운영 환경변수·SQL·배포가 자동으로 완료되지 않습니다.
 
-GitHub Actions의 UTC 예약은 `05:30(월~금) / 10:00(월~금)`입니다. **발송 시각은 예약 지연+전체 종목 갱신 시간이 더해집니다. 정시 도착은 보장하지 않습니다.** GitHub 부하가 높으면 예약 실행이 지연되거나 누락될 수 있고 공개 저장소는 장기간 활동이 없으면 예약이 비활성화될 수 있습니다. [공식 예약 안내](https://docs.github.com/en/actions/reference/workflows-and-actions/events-that-trigger-workflows#schedule). 정확한 시각의 운영이 필요하면 같은 Python 작업을 상시 서버의 스케줄러로 옮길 수 있습니다. 예정 시간 이전 및 2시간 이후의 자동 발송은 막습니다.
+거래일 한국시간 14:30과 19:00에 검색을 예약합니다. 전체 검색과 발송 완료 목표는 각각 15:00과 19:30입니다. 목표 시각이 지나도 검색과 발송을 계속하고, 실제 완료 시각과 목표 달성 여부를 Actions 로그에 남깁니다. GitHub 부하에 따라 예약 시작이 지연되거나 누락될 수 있습니다. [공식 예약 안내](https://docs.github.com/en/actions/reference/workflows-and-actions/events-that-trigger-workflows#schedule)
 
 발송 URL은 `/api/cron/telegram/1430`, `/api/cron/telegram/1900`입니다. 인증이 없거나 잘못되면 차단합니다. 발송 상태는 `telegram_deliveries`에 날짜·회차·수신 대상 해시별로 저장하고, 메시지가 여러 개면 완료된 부분 다음부터 이어갑니다. 전송 응답이 끊겨 성공 여부를 알 수 없는 경우 `uncertain`으로 남기고 자동 재전송하지 않습니다. `uncertain`을 임의로 초기화하면 중복 전송할 수 있으므로 먼저 텔레그램 수신 여부를 확인해야 합니다.
 

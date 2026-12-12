@@ -64,6 +64,14 @@ class ScheduledDeliveryTests(unittest.TestCase):
         self.assertEqual(self.scan_mock.call_count,2);self.assertEqual(self.send.call_count,2)
         self.assertIn('Fixture',self.send.call_args.args[2])
 
+    def test_both_deliveries_continue_after_completion_target(self):
+        with patch('api.ma256.ma256_messages',return_value=['candidate']):
+            for slot,hour,minute in (('1430',15,1),('1900',19,31)):
+                late=self.now.replace(hour=hour,minute=minute)
+                self.assertEqual(run_notification(slot,late,trend_only=True)['status'],'sent')
+                self.assertEqual(send_streamed_candidate(slot,late.date(),{'code':'005930'},late),'sent')
+        self.assertEqual(self.send.call_count,4)
+
     def test_duplicate_slot_is_not_sent_or_scanned_again(self):
         run_notification('1430',self.now)
         self.assertEqual(run_notification('1430',self.now)['reason'],'sent')
@@ -130,8 +138,7 @@ class ScheduledDeliveryTests(unittest.TestCase):
     def test_holiday_and_outside_slot_never_scan_or_send(self):
         with patch('api.telegram_notifications.is_trading_day',return_value=False):
             self.assertEqual(run_notification('1430',self.now)['reason'],'market_closed')
-        for now in (self.now-timedelta(minutes=1),self.now+timedelta(hours=2)):
-            self.assertEqual(run_notification('1430',now)['reason'],'outside_slot_window')
+        self.assertEqual(run_notification('1430',self.now-timedelta(minutes=1))['reason'],'outside_slot_window')
         self.scan_mock.assert_not_called();self.send.assert_not_called()
 
     def test_partial_retry_resumes_without_repeating_delivered_part(self):
@@ -168,7 +175,7 @@ class CalendarAndMessageTests(unittest.TestCase):
         import re
         root=Path(__file__).parents[1]
         schedules=re.findall(r"cron: '([^']+)'",(root/'.github/workflows/market-recommendations.yml').read_text())
-        self.assertEqual(len(schedules),2)
+        self.assertEqual(schedules,['30 5 * * 1-5','0 10 * * 1-5'])
         self.assertNotIn('crons',json.loads((root/'vercel.json').read_text()))
         for day in (7,11):
             for cron,(hour,minute) in zip(schedules,((14,30),(19,0))):
