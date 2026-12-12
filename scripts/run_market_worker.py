@@ -8,6 +8,7 @@ sys.path.insert(0,str(Path(__file__).resolve().parents[1]))
 from api.market_session import KST
 from api.market_cache_store import MarketCacheStore
 from api.market_worker import refresh_market
+from api.recommendation_universe import load_recommendation_universe
 from api.telegram_notifications import in_slot_window,is_trading_day,run_notification,send_streamed_candidate,slot_target,telegram_settings,SLOTS
 
 
@@ -35,6 +36,8 @@ def main():
         if store.find_scan(completion_key) is not None:
             print({'status':'skipped','reason':'delivery_already_complete'});return
     delivery_failures=[]
+    stocks=load_recommendation_universe()
+    print(f'Eligible stocks: {len(stocks)}',flush=True)
     last_attempt=None
 
     def deliver(candidate):
@@ -43,26 +46,27 @@ def main():
             time.sleep(max(0,1.05-(time.monotonic()-last_attempt)))
         try:
             status=send_streamed_candidate(slot,now.date(),candidate)
-            print(f'256 delivery {candidate["code"]}: {status}',flush=True)
+            print(f'Bowl delivery {candidate["code"]}: {status}',flush=True)
             if status!='sent':delivery_failures.append(candidate['code'])
         except Exception:
             delivery_failures.append(candidate['code'])
-            print(f'256 delivery failed for {candidate["code"]}; see delivery state',flush=True)
+            print(f'Bowl delivery failed for {candidate["code"]}; see delivery state',flush=True)
         finally:
             last_attempt=time.monotonic()
 
     if args.send:
         telegram_settings()
         try:
-            trend=run_notification(slot,now=now,delivery_budget=600,trend_only=True)
+            trend=run_notification(slot,now=now,delivery_budget=600,trend_only=True,
+                                   eligible_codes={stock['code'] for stock in stocks})
             print(trend,flush=True)
             if trend['status']=='skipped' and trend.get('reason') not in {'sent','empty'}:
                 delivery_failures.append('trendline')
         except RuntimeError:
             delivery_failures.append('trendline')
-            print('Trendline delivery could not be confirmed; continuing the 256 scan',flush=True)
+            print('Trendline delivery could not be confirmed; continuing the bowl scan',flush=True)
         last_attempt=time.monotonic()
-    scan=refresh_market(slot,store=store,allow_closed=not args.send,
+    scan=refresh_market(slot,store=store,stocks=stocks,scope='eligible_stocks',allow_closed=not args.send,
                         on_candidate=deliver if args.send else None)
     if scan.get('status')=='skipped':print(scan);return
     print({k:v for k,v in scan.items() if k not in {'results','dates'}},flush=True)

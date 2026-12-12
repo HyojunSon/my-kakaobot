@@ -14,6 +14,9 @@ BOWL_PARAMETERS={
     'maximum_base_volume_ratio':1.1,'maximum_seed_gap_pct':.5,
     'break_clearance_pct':.5,'break_lookback':20,'prior256_lookback':60,
     'maximum_close_break_pct':1,'maximum_extension_pct':5,
+    'gap_retest_max_bars':10,'range_high_window':60,
+    'minimum_advance_above_range_pct':20,'range_retest_tolerance_pct':2,
+    'maximum_close_above_range_pct':8,
 }
 
 
@@ -62,7 +65,7 @@ class BowlSeries:
         # A base can shake, but a fresh, accelerating low is not stabilization.
         if self.l[j-20:j].min()<self.l[trough:trough+20].min()*.98:return None
         first=float(np.median(self.v[trough:trough+20]));last=float(np.median(self.v[j-20:j]))
-        if first<=0 or last>first*1.1:return None
+        if first<=0:return None
         if not self.impulse[max(trough,j-80):j].any():return None
         if (self.long[j-1]/self.long[j-11]-1)*100 < -2:return None
         return {'peak_date':str(self.index[peak].date()),'trough_date':str(self.index[trough].date()),
@@ -79,7 +82,10 @@ class BowlSeries:
             links=np.flatnonzero(self.raw256[max(ctx['trough_index'],j-60):j])
             if not len(links):continue
             link=max(ctx['trough_index'],j-60)+int(links[-1])
-            if not (self.vr[j]>=1.5 and self.clv[j]>=.6):continue
+            if ctx['base_volume_ratio']>BOWL_PARAMETERS['maximum_base_volume_ratio'] or not (
+                self.vr[j]>=1.5 and self.clv[j]>=.6
+            ):
+                continue
             if np.any(self.c[j:i+1]<self.long[j:i+1]*.99):continue
             if not -1<=self.gap[i]<=5 or not -2<=self.f.gap5_pct.iloc[i]<=5:continue
             stage=None
@@ -96,10 +102,44 @@ class BowlSeries:
                         if self.c[i-1]<pivot<=self.c[i] and self.clv[i]>=.6 and self.vr[i]>=1.2:
                             stage='bowl_resume';break
             if stage:return self._result(i,stage,ctx,j,link)
+        range_retest=self._range_retest(i)
+        if range_retest is not None:return range_retest
         # The end of the base is preparation, never an already confirmed 3.
         if self.prepared[i] and -10<=self.gap[i]<.5:
             ctx=self.context(i)
-            if ctx is not None:return self._result(i,'bowl_prepare',ctx,None,i)
+            if ctx is not None and ctx['base_volume_ratio']<=BOWL_PARAMETERS['maximum_base_volume_ratio']:
+                return self._result(i,'bowl_prepare',ctx,None,i)
+        return None
+
+    def _range_retest(self,i):
+        p=BOWL_PARAMETERS
+        shrinking_volume=0<self.v[i]<self.v[i-1] and self.vr[i]<=1
+        if self.gap[i]<=p['maximum_extension_pct'] or not shrinking_volume:
+            return None
+        earliest=max(319,i-p['gap_retest_max_bars'])
+        for j in np.flatnonzero(self.cross[earliest:i-1])+earliest:
+            j=int(j)
+            # A gap can follow an active approach even if the gap candle itself trades lightly.
+            if not (self.o[j]>max(self.long[j-1],self.h[j-1]) and self.clv[j]>=.75):
+                continue
+            approach=slice(j-3,j)
+            if not np.any((self.vr[approach]>=1.5)&(self.c[approach]>self.o[approach])&
+                          (self.clv[approach]>=.5)&(self.h[approach]>=self.long[approach])):
+                continue
+            ctx=self.context(j)
+            if ctx is None:continue
+            links=np.flatnonzero(self.raw256[max(ctx['trough_index'],j-60):j])
+            if not len(links):continue
+            start=max(ctx['trough_index'],j-p['range_high_window'])
+            ceiling=float(self.h[start:j].max())
+            tolerance=p['range_retest_tolerance_pct']/100
+            if self.c[j]<ceiling*(1+tolerance):continue
+            if self.h[j:i].max()<ceiling*(1+p['minimum_advance_above_range_pct']/100):continue
+            if np.any(self.l[j+1:i]<=ceiling*(1+tolerance)):continue
+            if not ceiling*(1-tolerance)<=self.l[i]<=ceiling*(1+tolerance):continue
+            if not ceiling<=self.c[i]<=ceiling*(1+p['maximum_close_above_range_pct']/100):continue
+            link=max(ctx['trough_index'],j-60)+int(links[-1])
+            return {**self._result(i,'bowl_range_retest',ctx,j,link),'range_high':ceiling}
         return None
 
     def _result(self,i,stage,ctx,breakout,link):

@@ -65,7 +65,8 @@ class Ma256Tests(unittest.TestCase):
               'ma256':{'results':[r],'failed':0}}
         messages=notification_messages(scan,'1500',NOW)
         self.assertEqual(len(messages),2)
-        self.assertIn('【추세선 기반 추천】',messages[0]);self.assertIn('【256형 선별 관찰후보】',messages[1])
+        self.assertIn('【추세선 기반 추천】',messages[0]);self.assertIn('밥그릇 3번자리 관찰 후보',messages[1])
+        self.assertNotIn('256',messages[1])
         scan['results']=[]
         self.assertEqual(len(notification_messages(scan,'1500',NOW)),1)
         self.assertIn('EMA',ma256_messages(scan['ma256'])[0])

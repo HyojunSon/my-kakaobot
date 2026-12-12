@@ -90,9 +90,9 @@ def notification_messages(scan,slot,now):
     ma=scan.get('ma256',{'results':[],'failed':0})
     if ma['results']:
         messages.extend(text for body in ma256_messages(ma)
-                        for text in split_telegram_text(prefix+'【256형 선별 관찰후보】\n'+body))
+                        for text in split_telegram_text(prefix+body))
     if messages and (scan['failed'] or ma['failed']):
-        messages[-1]+=f"\n검색 누락: 추세선 {scan['failed']}종목 / 256형 {ma['failed']}종목. 전체 검색 결과가 아닐 수 있습니다."
+        messages[-1]+=f"\n검색 누락: 추세선 {scan['failed']}종목 / 밥그릇 3번자리 {ma['failed']}종목. 전체 검색 결과가 아닐 수 있습니다."
         messages=[part for message in messages for part in split_telegram_text(message)]
     return messages
 
@@ -129,7 +129,8 @@ def send_streamed_candidate(slot,day,candidate,now=None):
     if not store.claim(key):return store.row['status']
     outbound=False
     try:
-        if store.row.get('messages') is None:
+        prepared=store.row.get('messages') or []
+        if not prepared or (store.row['next_part']==0 and '256형 · 밥그릇' in prepared[0]):
             body=ma256_messages({'results':[candidate],'failed':0},show_summary=False)[0]
             store.prepare([f'손형머니MTS · {day} {slot[:2]}:{slot[2:]} 검색 진행 중\n\n'+body])
         if store.row['next_part']==0:
@@ -144,10 +145,10 @@ def send_streamed_candidate(slot,day,candidate,now=None):
         ambiguous=error.ambiguous if isinstance(error,TelegramDeliveryError) else outbound
         try:store.fail(uncertain=ambiguous)
         except Exception:pass
-        raise RuntimeError('256 candidate delivery could not be confirmed') from None
+        raise RuntimeError('Bowl candidate delivery could not be confirmed') from None
 
 
-def run_notification(slot,now=None,delivery_budget=50,trend_only=False):
+def run_notification(slot,now=None,delivery_budget=50,trend_only=False,eligible_codes=None):
     now=(now or datetime.now(KST)).astimezone(KST)
     if slot not in SLOTS:raise ValueError('Unknown notification slot')
     # A delayed invocation can still deliver the results for this session.
@@ -162,7 +163,7 @@ def run_notification(slot,now=None,delivery_budget=50,trend_only=False):
     if not store.claim(key):return {'status':'skipped','reason':store.row['status']}
     # Never resume an older partial delivery containing broad legacy signals.
     prepared=store.row.get('messages') or []
-    if any((trend_only and '【256형 선별 관찰후보】' in message)
+    if any('【256형 선별 관찰후보】' in message or (trend_only and '밥그릇 3번자리 관찰 후보' in message)
            or '【256형 기반 추천】' in message or '256형 이평선 전환 후보' in message
            or '256형 선별 관찰 후보 · EMA 5/20/60' in message for message in prepared):
         store.fail(uncertain=True)
@@ -176,7 +177,7 @@ def run_notification(slot,now=None,delivery_budget=50,trend_only=False):
             from api.market_worker import cached_market_scan
             # Never fetch the entire market inside a Vercel invocation.
             ma_scan=None if trend_only else cached_market_scan(slot,now)
-            scan=scan_recommendations(load_snapshot(),time_budget=30)
+            scan=scan_recommendations(load_snapshot(),time_budget=30,eligible_codes=eligible_codes)
             if ma_scan is not None:scan['ma256']=ma_scan
             # An all-failed scan is an error, never a successful empty result.
             ma=scan.get('ma256',{'results':[],'failed':0})

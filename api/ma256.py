@@ -66,7 +66,7 @@ def check_ma256_v2(stock,df,now=None,averages=None):
 
 
 def check_ma256(stock,df,now=None,averages=None):
-    """A 256 preparation or a later bowl event with a prior 256 link."""
+    """A third-position bowl event with a prior short-term reversal."""
     now=now or datetime.now(KST)
     if now.tzinfo is None:raise ValueError('Aware evaluation time required')
     df=df.loc[df.index.date<=now.astimezone(KST).date()]
@@ -76,7 +76,7 @@ def check_ma256(stock,df,now=None,averages=None):
     f=features(df,averages=averages)
     bowl=BowlSeries(df,f)
     pattern=bowl.evaluate(len(df)-1)
-    if pattern is None:return None
+    if pattern is None or pattern['stage']=='bowl_prepare':return None
     r=f.iloc[-1];i=pattern.pop('prior256_index')
     provisional=completed_daily_count(df,now)<len(df)
     result=dict(code=stock['code'],name=stock['name'],date=str(df.index[-1].date()),
@@ -94,18 +94,20 @@ def check_ma256(stock,df,now=None,averages=None):
 
 def ma256_messages(scan,show_summary=True):
     """Whole stock blocks; the Telegram transport applies its final limit."""
-    header='256형 · 밥그릇 흐름 관찰 후보\n'
+    header='밥그릇 3번자리 관찰 후보\n'
     if scan.get('universe')=='full_catalog':
         header+=f"전체 목록 {scan['total']:,}종목 검색 · 최신 봉 미확인 {scan.get('stale_symbols',0)}종목 제외\n"
+    elif scan.get('universe')=='eligible_stocks':
+        header+=f"검색 대상 {scan['total']:,}종목 · 최신 봉 미확인 {scan.get('stale_symbols',0)}종목 제외\n"
     if show_summary:
         header+=f"선별 {len(scan['results'])}종목 · 눌림 지지 확인 {sum(bool(r.get('support_confirmed')) or r.get('stage')=='support_retest' for r in scan['results'])}종목\n"
     footer='\n※ 관찰 후보이며 매수 신호가 아닙니다. 상승확률·수익성은 검증되지 않았습니다.'
     if scan['failed']:footer+=f"\n시세·분석 확인 실패 {scan['failed']}종목"
     pages=[];body=''
     for i,r in enumerate(scan['results'],1):
-        labels={'bowl_prepare':'256 준비 · 224일선 돌파 전',
-                'bowl_breakout':'224일선 돌파 · 눌림 확인 전',
+        labels={'bowl_breakout':'224일선 돌파 · 눌림 확인 전',
                 'bowl_retest':'224일선 돌파 후 눌림 지지',
+                'bowl_range_retest':'갭 돌파 후 박스 상단 첫 눌림 · 지지 확인 전',
                 'bowl_resume':'224일선 지지 후 재돌파'}
         kind=labels.get(r.get('stage'),'눌림 지지 확인 대기')
         if r.get('stage')=='support_retest':kind='눌림 지지 확인 · 추가 관찰'
@@ -114,7 +116,7 @@ def ma256_messages(scan,show_summary=True):
                f"기준 {r['date']} · {'장중 예비 신호' if r['provisional'] else '마감 일봉 기준'}\n"
                f"현재가 {r['current_price']:,.0f}원 · 5EMA 대비 {r['gap5_pct']:+.1f}%\n"
                f"5EMA {r['ema5']:,.0f} / 20EMA {r['ema20']:,.0f} / 60EMA {r['ema60']:,.0f}\n"
-               f"256 교차 이력 {r['cross_date']}\n")
+               f"5일선·20일선 상향 교차 {r['cross_date']}\n")
         if 'long_ema224' in r:
             block+=f"224EMA {r['long_ema224']:,.0f}원 · 현재가 차이 {r['gap224_pct']:+.1f}%\n"
             block+=f"앞선 하락 후 {r['base_bars']}거래일 바닥 다짐 확인\n"
@@ -123,16 +125,17 @@ def ma256_messages(scan,show_summary=True):
             block+=f"{label} · 20일 평균의 {r['volume_ratio']:.2f}배\n"
         if r['provisional']:
             block+='장중 예비 후보: 거래량 감소와 지지 여부는 마감 후 다시 확인합니다.\n'
-        elif r.get('stage')=='bowl_prepare':
-            block+='3번자리가 확인된 상태가 아닙니다. 224일선 돌파를 기다리는 단계입니다.\n'
         elif r.get('stage')=='bowl_breakout':
             block+='돌파 직후입니다. 이후 224일선 부근에서 지지가 이어지는지 살펴보세요.\n'
-        elif r.get('stage') not in {'support_retest','bowl_retest','bowl_resume'}:
+        elif r.get('stage') not in {'support_retest','bowl_retest','bowl_resume','bowl_range_retest'}:
             block+='5일선 부근에서 가격이 버티는지 추가로 확인할 단계입니다.\n'
+        if r.get('stage')=='bowl_range_retest':
+            block+=f"돌파한 박스 상단 {r['range_high']:,.0f}원 · 이 가격 위에서 버티는지 살펴보세요.\n"
         if r.get('fetched_at'):
             block+=f"시세 조회 {r['fetched_at'][5:16].replace('T',' ')} KST\n"
-        if r['gap60_pct']>=0:block+='현재 60EMA 위: 다음 저항과 과열 여부를 확인하세요.\n'
-        else:block+='현재 60EMA 아래: 위쪽 저항과 20EMA 유지 여부를 확인하세요.\n'
+        if r.get('stage')!='bowl_range_retest':
+            if r['gap60_pct']>=0:block+='현재 60EMA 위: 다음 저항과 과열 여부를 확인하세요.\n'
+            else:block+='현재 60EMA 아래: 위쪽 저항과 20EMA 유지 여부를 확인하세요.\n'
         if body and len(header+body+block+footer)>3300:
             pages.append(header+body+footer);body=''
         body+=block

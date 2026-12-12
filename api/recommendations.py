@@ -161,9 +161,11 @@ def check_scheduled_symbol(stock, drawings, now=None):
     return trend,skipped,date,ma,trend_failed,ma_failed
 
 
-def scan_recommendations(snapshot, time_budget=None, include_256=False, now=None):
+def scan_recommendations(snapshot, time_budget=None, include_256=False, now=None, eligible_codes=None):
     started = perf_counter()
     stocks = {s["code"]: s for s in snapshot["stocks"]}
+    if eligible_codes is not None:
+        stocks = {code: stock for code, stock in stocks.items() if code in eligible_codes}
     trend_targets = {code: drawings
                for code, drawings in snapshot.get("drawings", {}).items()
                if code not in {"KOSPI", "KOSDAQ"} and code in stocks

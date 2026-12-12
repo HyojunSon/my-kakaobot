@@ -35,7 +35,8 @@ class PacedFetch:
         return self.fetch(*args,**kwargs)
 
 
-def refresh_market(slot,now=None,store=None,stocks=None,fetch=None,allow_closed=False,on_candidate=None):
+def refresh_market(slot,now=None,store=None,stocks=None,fetch=None,allow_closed=False,on_candidate=None,
+                   scope='full_catalog'):
     from api.chart_service import fetch_candles
     from api.telegram_notifications import is_trading_day,SLOTS
     if slot not in SLOTS:raise ValueError('Unknown scan slot')
@@ -113,7 +114,7 @@ def refresh_market(slot,now=None,store=None,stocks=None,fetch=None,allow_closed=
         results.sort(key=lambda r:(r['kind']!='pullback',r['cross_age'],abs(r['gap5_pct']),r['code']))
         scan={'results':results,'total':len(stocks),'failed':failed,'dates':sorted(dates),
               'checked_at':now.strftime('%m-%d %H:%M'),'started_at':now.isoformat(),
-              'finished_at':datetime.now(KST).isoformat(),'universe':'full_catalog',
+              'finished_at':datetime.now(KST).isoformat(),'universe':scope,
               'requested_bars':requested,'reused_symbols':reused,'rebuilt_symbols':rebuilt,
               'stale_symbols':stale,'downloaded_bars':downloaded,'screener_version':SCREENER_VERSION,
               'policy':CURRENT_POLICY,'watch_only':True,

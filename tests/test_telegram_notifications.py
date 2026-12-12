@@ -112,9 +112,9 @@ class ScheduledDeliveryTests(unittest.TestCase):
     def test_ma_only_notification_is_not_discarded(self):
         self.scan['results']=[]
         self.scan['ma256']={'results':[{'fixture':True}],'failed':0}
-        with patch('api.ma256.ma256_messages',return_value=['256 fixture']):
+        with patch('api.ma256.ma256_messages',return_value=['밥그릇 3번자리 관찰 후보\nfixture']):
             self.assertEqual(run_notification('1430',self.now)['status'],'sent')
-        self.assertIn('【256형 선별 관찰후보】',self.send.call_args.args[2])
+        self.assertIn('밥그릇 3번자리 관찰 후보',self.send.call_args.args[2])
         self.assertNotIn('include_256',self.scan_mock.call_args.kwargs)
 
     def test_ma_failed_without_any_candidates_is_retryable(self):
@@ -206,6 +206,11 @@ class CalendarAndMessageTests(unittest.TestCase):
 
 
 class SchedulerAuthenticationTests(unittest.TestCase):
+    def setUp(self):
+        listing = patch('api.recommendation_universe.load_recommendation_universe', return_value=({'code':'005930'},))
+        listing.start()
+        self.addCleanup(listing.stop)
+
     def test_missing_wrong_and_valid_authorization(self):
         client=TestClient(app)
         with patch.dict(os.environ,{'CRON_SECRET':'fixture'}),patch('api.telegram_notifications.run_notification',return_value={'status':'empty'}) as run:

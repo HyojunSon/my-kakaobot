@@ -88,7 +88,7 @@ def main():
     events=pd.DataFrame(events,columns=columns)
     events.to_csv(out/'events.csv',index=False)
     policies=['v2_baseline','bowl_all','bowl_prepare','bowl_third',
-              'bowl_breakout_only','bowl_retest_only','bowl_resume_only']
+              'bowl_breakout_only','bowl_retest_only','bowl_resume_only','bowl_range_retest_only']
     report={'mode':'exploratory_reused_snapshot','independent_validation':False,
             'thresholds_tuned_on_results':False,'cost':.003,'entry':'next_session_open',
             'parameters':BOWL_PARAMETERS,'coverage':coverage,'current':latest,

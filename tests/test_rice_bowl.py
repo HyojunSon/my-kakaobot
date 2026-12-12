@@ -4,6 +4,7 @@ import pandas as pd
 import json
 from pathlib import Path
 from datetime import datetime
+from unittest.mock import patch
 from api.ma256_features import features
 from api.rice_bowl import BowlSeries
 from api.ma256 import check_ma256,ma256_messages
@@ -77,6 +78,9 @@ class RiceBowlTests(unittest.TestCase):
         result=b.evaluate(629)
         self.assertIsNotNone(result);self.assertEqual(result['stage'],'bowl_prepare')
         self.assertFalse(result['support_confirmed']);self.assertIsNone(result['breakout_date'])
+        now=datetime.fromisoformat(df.index[629].date().isoformat()+'T19:00:00+09:00')
+        with patch('api.ma256.BowlSeries',return_value=b):
+            self.assertIsNone(check_ma256({'code':'000001','name':'테스트'},df.iloc[:630],now=now))
 
     def test_short_v_rebound_without_a_long_base_is_rejected(self):
         c=np.r_[np.full(600,120.),np.linspace(120,80,10),np.linspace(80,130,10)]
@@ -108,8 +112,41 @@ class RiceBowlTests(unittest.TestCase):
             self.assertEqual(result['date'],day)
             self.assertTrue(result['watch_only'])
             text=ma256_messages({'results':[result],'failed':0})[0]
+            self.assertIn('밥그릇 3번자리 관찰 후보',text)
+            self.assertNotIn('256',text)
             self.assertIn('224EMA',text)
             self.assertEqual(check_ma256(stock,df.loc[:day],now=now),result)
+
+    def test_korea_advanced_materials_first_pullback_and_rejection_cases(self):
+        path=Path(__file__).resolve().parents[2]/'my_hts/docs/recommendation_case_study_202612/062970_candles.csv'
+        if not path.exists():self.skipTest('Local frozen case study not available')
+        candles=pd.read_csv(path,index_col='Date',parse_dates=True)
+        frame=candles.loc[:'2026-03-31'].tail(1000)
+        stock={'code':'062970','name':'한국첨단소재'}
+        now=datetime.fromisoformat('2026-03-31T19:00:00+09:00')
+        result=check_ma256(stock,frame,now=now)
+        self.assertIsNotNone(result)
+        self.assertEqual(result['stage'],'bowl_range_retest')
+        self.assertEqual(result['range_high'],4379)
+        self.assertFalse(result['support_confirmed'])
+        full=candles.loc[frame.index[0]:].copy()
+        full.loc['2026-04-01':,'Close']*=5
+        self.assertEqual(check_ma256(stock,full,now=now),result)
+        text=ma256_messages({'results':[result],'failed':0})[0]
+        self.assertIn('지지 확인 전',text)
+        self.assertIn('박스 상단 4,379원',text)
+
+        for day,changes in (
+            ('2026-03-31',{'Low':4250,'Close':4300}),
+            ('2026-03-31',{'Low':4600}),
+            ('2026-03-31',{'Volume':4_000_000}),
+            ('2026-03-30',{'Low':4420}),
+            ('2026-03-23',{'Volume':200_000}),
+        ):
+            changed=frame.copy()
+            for column,value in changes.items():changed.loc[day,column]=value
+            with self.subTest(day=day,changes=changes):
+                self.assertIsNone(check_ma256(stock,changed,now=now))
 
 
 if __name__=='__main__':unittest.main()

@@ -53,9 +53,8 @@ def recommendation_response(scan, page=1):
 
 def send_recommendations(callback_url, snapshot, page=1):
     import requests
-    from api.recommendations import scan_recommendations
     try:
-        response = recommendation_response(scan_recommendations(snapshot), page)
+        response = recommendation_response(scan_eligible_recommendations(snapshot), page)
     except Exception:
         logger.exception("Recommendation background scan failed")
         response = text_response("종목추천 데이터를 조회하지 못했습니다. 잠시 후 다시 요청해 주세요.")
@@ -167,7 +166,7 @@ def telegram_status(authorization: str = Header(default='')):
         cache.request('GET','ma256_scan_runs',{'select':'run_key','limit':'0'})
         from api.ma256_features import SCREENER_VERSION
         return {'ready':True,'strategies':['trendline','ma256'],
-                'times_kst':['14:30','19:00'],'universe':'full_catalog',
+                'times_kst':['14:30','19:00'],'universe':'eligible_stocks',
                 'scheduler':'external_market_worker','ma256_mode':'watch_only',
                 'ma256_version':SCREENER_VERSION}
     except Exception:
@@ -180,7 +179,7 @@ def telegram_test(authorization: str = Header(default='')):
     from api.telegram_notifications import telegram_settings,send_message
     try:
         token,chat=telegram_settings()
-        send_message(token,chat,'손형머니MTS 연결 테스트\n추세선 기반 추천 / 256형 선별 관찰후보를 구분해서 전송합니다.')
+        send_message(token,chat,'손형머니MTS 연결 테스트\n추세선 기반 추천과 밥그릇 3번자리 관찰 후보를 전송합니다.')
         return {'status':'sent'}
     except Exception:
         raise HTTPException(503,'Telegram test failed; check bot settings and chat access') from None
@@ -193,10 +192,19 @@ def scheduled_telegram(slot: str, authorization: str = Header(default='')):
         raise HTTPException(400,'Unknown notification slot')
     from api.telegram_notifications import run_notification
     try:
-        return run_notification(slot,trend_only=True)
+        from api.recommendation_universe import load_recommendation_universe
+        eligible_codes={stock['code'] for stock in load_recommendation_universe()}
+        return run_notification(slot,trend_only=True,eligible_codes=eligible_codes)
     except Exception:
         logger.error('Scheduled Telegram notification failed slot=%s',slot)
         raise HTTPException(503,'Scheduled notification failed; inspect delivery state') from None
+
+def scan_eligible_recommendations(snapshot):
+    from api.recommendations import scan_recommendations
+    from api.recommendation_universe import load_recommendation_universe
+    codes = {stock['code'] for stock in load_recommendation_universe()}
+    return scan_recommendations(snapshot, eligible_codes=codes)
+
 
 @app.post("/api/chat")
 async def chat_handler(request: Request, background_tasks: BackgroundTasks):
@@ -210,7 +218,6 @@ async def chat_handler(request: Request, background_tasks: BackgroundTasks):
     recommendation_match = re.fullmatch(r"/종목추천(?:\s+([1-9]\d{0,2}))?", utterance.strip())
     if recommendation_match:
         page = int(recommendation_match.group(1) or 1)
-        from api.recommendations import scan_recommendations
         try:
             snapshot = await run_in_threadpool(load_snapshot)
             callback_url = body["userRequest"].get("callbackUrl")
@@ -219,7 +226,7 @@ async def chat_handler(request: Request, background_tasks: BackgroundTasks):
                     return text_response("카카오 콜백 주소를 확인할 수 없습니다.")
                 background_tasks.add_task(send_recommendations, callback_url, snapshot, page)
                 return {"version": "2.0", "useCallback": True}
-            scan = await run_in_threadpool(scan_recommendations, snapshot)
+            scan = await run_in_threadpool(scan_eligible_recommendations, snapshot)
             return recommendation_response(scan, page)
         except Exception:
             logger.exception("Recommendation scan failed")

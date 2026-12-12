@@ -7,7 +7,7 @@ import numpy as np
 import pandas as pd
 
 FEATURE_VERSION='256-features-1'
-SCREENER_VERSION='256-bowl-3'
+SCREENER_VERSION='bowl-third-5'
 SELECTED_POLICY='near5_quiet_contracted'
 CURRENT_POLICY='256_bowl224_sequence'
 

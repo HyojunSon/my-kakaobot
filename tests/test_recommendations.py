@@ -171,8 +171,10 @@ class RecommendationTests(unittest.TestCase):
     def test_command_returns_names(self):
         result = {"results": [{"name": "대우건설", "code": "047040", "gap": .5}],
                   "total": 1, "failed": 0, "skipped": 0, "dates": ["2026-10-19"], "checked_at": "10-19 15:00"}
-        with patch("api.recommendations.scan_recommendations", return_value=result):
+        with patch("api.recommendation_universe.load_recommendation_universe", return_value=[{"code": "047040"}]), \
+             patch("api.recommendations.scan_recommendations", return_value=result) as scan:
             response = TestClient(app).post("/api/chat", json={"userRequest": {"utterance": "/종목추천"}})
+        self.assertEqual(scan.call_args.kwargs['eligible_codes'], {'047040'})
         self.assertEqual(response.status_code, 200)
         self.assertIn("대우건설", response.json()["template"]["outputs"][0]["simpleText"]["text"])
 
