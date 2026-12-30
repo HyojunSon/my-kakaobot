@@ -77,6 +77,19 @@ class ScheduledDeliveryTests(unittest.TestCase):
         self.assertEqual(run_notification('1430',self.now)['reason'],'sent')
         self.send.assert_called_once();self.scan_mock.assert_called_once()
 
+    def test_snapshot_failure_exposes_stage_but_not_error_contents(self):
+        with patch('api.chart_service.load_snapshot',side_effect=ValueError('private detail')):
+            with self.assertRaisesRegex(RuntimeError,r'load HTS drawings \(ValueError\)$'):
+                run_notification('1430',self.now,trend_only=True)
+        self.send.assert_not_called()
+
+    def test_telegram_http_rejection_exposes_only_status(self):
+        with patch('api.telegram_notifications.requests.post') as post:
+            post.return_value=Mock(status_code=403)
+            post.return_value.json.return_value={'ok':False,'description':'private detail'}
+            with self.assertRaisesRegex(TelegramDeliveryError,r'^Telegram delivery rejected \(HTTP 403\)$'):
+                send_message('123:fixture','456','sample')
+
     def test_streamed_candidates_are_independent_and_sent_once(self):
         with patch('api.ma256.ma256_messages',return_value=['candidate']):
             for code in ('005930','005930','000660'):

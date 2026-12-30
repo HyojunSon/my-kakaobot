@@ -9,7 +9,7 @@ from functools import lru_cache
 from threading import Lock
 from zoneinfo import ZoneInfo
 import requests
-from api.notification_store import NotificationStore
+from api.notification_store import DeliveryStateError, NotificationStore
 
 logger=logging.getLogger(__name__)
 KST=ZoneInfo('Asia/Seoul')
@@ -36,8 +36,11 @@ def is_trading_day(day):
 
 
 class TelegramDeliveryError(RuntimeError):
-    def __init__(self,ambiguous=False):
-        super().__init__('Telegram delivery could not be confirmed')
+    def __init__(self,ambiguous=False,http_status=None):
+        message='Telegram delivery uncertain' if ambiguous else 'Telegram delivery rejected'
+        if http_status is not None:
+            message+=f' (HTTP {http_status})'
+        super().__init__(message)
         self.ambiguous=ambiguous
 
 
@@ -57,7 +60,8 @@ def send_message(bot_token,chat_id,text,timeout=8):
         message_id=body.get('result',{}).get('message_id')
         if isinstance(message_id,int):return message_id
         raise TelegramDeliveryError(True)
-    raise TelegramDeliveryError(response.status_code>=500 or response.status_code==200)
+    raise TelegramDeliveryError(response.status_code>=500 or response.status_code==200,
+                                http_status=response.status_code)
 
 
 def split_telegram_text(text,limit=4096):
@@ -100,8 +104,17 @@ def notification_messages(scan,slot,now):
 def telegram_settings():
     token=os.environ.get('TELEGRAM_BOT_TOKEN','').strip()
     chat=os.environ.get('TELEGRAM_CHAT_ID','').strip()
-    if not re.fullmatch(r'\d+:[A-Za-z0-9_-]+',token) or not re.fullmatch(r'-?\d+|@[A-Za-z0-9_]{5,}',chat):
-        raise ValueError('Telegram server settings are incomplete')
+    errors=[]
+    for name,value,pattern in (
+        ('TELEGRAM_BOT_TOKEN',token,r'\d+:[A-Za-z0-9_-]+'),
+        ('TELEGRAM_CHAT_ID',chat,r'-?\d+|@[A-Za-z0-9_]{5,}'),
+    ):
+        if not value:
+            errors.append(f'{name} is missing')
+        elif not re.fullmatch(pattern,value):
+            errors.append(f'{name} has an invalid format')
+    if errors:
+        raise ValueError('. '.join(errors))
     return token,chat
 
 
@@ -170,24 +183,33 @@ def run_notification(slot,now=None,delivery_budget=50,trend_only=False,eligible_
         return {'status':'skipped','reason':'retired_256_policy_requires_review'}
     outbound=False
     deadline=time.monotonic()+delivery_budget
+    stage='load prepared messages'
     try:
         if store.row.get('messages') is None:
             from api.chart_service import load_snapshot
             from api.recommendations import scan_recommendations
             from api.market_worker import cached_market_scan
             # Never fetch the entire market inside a Vercel invocation.
+            stage='read market scan'
             ma_scan=None if trend_only else cached_market_scan(slot,now)
-            scan=scan_recommendations(load_snapshot(),time_budget=30,eligible_codes=eligible_codes)
+            stage='load HTS drawings'
+            snapshot=load_snapshot()
+            stage='scan trendline recommendations'
+            scan=scan_recommendations(snapshot,time_budget=30,eligible_codes=eligible_codes)
             if ma_scan is not None:scan['ma256']=ma_scan
             # An all-failed scan is an error, never a successful empty result.
             ma=scan.get('ma256',{'results':[],'failed':0})
             if not scan['results'] and not ma['results'] and (scan['failed'] or ma['failed']):
-                raise RuntimeError('All recommendation quote requests failed')
+                logger.warning('recommendation_scan_no_results trend_failed=%d bowl_failed=%d',
+                               scan['failed'],ma['failed'])
+                raise RuntimeError('Quote requests failed with no confirmed candidates')
+            stage='prepare notification messages'
             messages=notification_messages(scan,slot,now)
             store.prepare(messages)
         messages=store.row['messages']
         last_send=None
         while store.row['next_part']<len(messages):
+            stage='start Telegram message'
             if last_send is not None:
                 time.sleep(max(0,1.05-(time.monotonic()-last_send)))
             remaining=deadline-time.monotonic()
@@ -197,10 +219,13 @@ def run_notification(slot,now=None,delivery_budget=50,trend_only=False,eligible_
             remaining=deadline-time.monotonic()
             if remaining<=3:raise RuntimeError('Notification execution budget exhausted')
             outbound=True
+            stage='send Telegram message'
             message_id=send_message(bot_token,chat_id,messages[part],timeout=min(8,remaining-2))
             last_send=time.monotonic()
+            stage='record Telegram acknowledgement'
             store.acknowledge(message_id)
             outbound=False
+        stage='finish notification delivery'
         store.finish()
         logger.info('telegram_notification slot=%s status=%s parts=%d',slot,store.row['status'],len(messages))
         return {'status':store.row['status'],'parts':len(messages)}
@@ -208,8 +233,10 @@ def run_notification(slot,now=None,delivery_budget=50,trend_only=False,eligible_
         try:store.fail(uncertain=error.ambiguous)
         except Exception:pass
         # Surface a safe exception to the scheduler; never expose the bot URL.
-        raise RuntimeError('Telegram delivery uncertain' if error.ambiguous else 'Telegram delivery rejected') from None
-    except Exception:
+        raise RuntimeError(str(error)) from None
+    except Exception as error:
         try:store.fail(uncertain=outbound)
         except Exception:pass
-        raise RuntimeError('Scheduled recommendation delivery failed') from None
+        if isinstance(error,DeliveryStateError):
+            raise RuntimeError(f'{stage}: {error}') from None
+        raise RuntimeError(f'Scheduled recommendation failed at {stage} ({type(error).__name__})') from None

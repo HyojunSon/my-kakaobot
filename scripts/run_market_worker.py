@@ -32,6 +32,7 @@ def main():
             print({'status':'skipped','reason':'outside_slot_window'});return
         if not is_trading_day(now.date()):
             print({'status':'skipped','reason':'market_closed'});return
+        telegram_settings()
         store=MarketCacheStore()
         if store.find_scan(completion_key) is not None:
             print({'status':'skipped','reason':'delivery_already_complete'});return
@@ -55,21 +56,21 @@ def main():
             last_attempt=time.monotonic()
 
     if args.send:
-        telegram_settings()
         try:
             trend=run_notification(slot,now=now,delivery_budget=600,trend_only=True,
                                    eligible_codes={stock['code'] for stock in stocks})
             print(trend,flush=True)
             if trend['status']=='skipped' and trend.get('reason') not in {'sent','empty'}:
                 delivery_failures.append('trendline')
-        except RuntimeError:
+        except RuntimeError as error:
             delivery_failures.append('trendline')
-            print('Trendline delivery could not be confirmed; continuing the bowl scan',flush=True)
+            print(f'Trendline recommendation failed: {error}; continuing the bowl scan',flush=True)
         last_attempt=time.monotonic()
     scan=refresh_market(slot,store=store,stocks=stocks,scope='eligible_stocks',allow_closed=not args.send,
                         on_candidate=deliver if args.send else None)
     if scan.get('status')=='skipped':print(scan);return
-    print({k:v for k,v in scan.items() if k not in {'results','dates'}},flush=True)
+    print({**{k:v for k,v in scan.items() if k not in {'results','dates'}},
+           'candidates':len(scan['results'])},flush=True)
     if delivery_failures:
         raise RuntimeError(f'Unconfirmed recommendation deliveries: {len(delivery_failures)}')
     if args.send:

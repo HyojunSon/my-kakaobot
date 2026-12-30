@@ -24,7 +24,7 @@ class NotificationStore:
             response=self.http.request(method,self.url+'/rest/v1/telegram_deliveries',
                 params=params,headers=headers,json=payload,timeout=(2,5),allow_redirects=False)
             if response.status_code not in {200,201,204}:
-                raise DeliveryStateError(f'Notification state unavailable (HTTP {response.status_code})')
+                raise DeliveryStateError(f'Supabase telegram_deliveries unavailable (HTTP {response.status_code})')
             rows=response.json()
             if not isinstance(rows,list):raise DeliveryStateError('Invalid notification state response')
             return rows
